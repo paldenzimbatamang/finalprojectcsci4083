@@ -2,7 +2,7 @@
 director_agent.py - the scene director: decides what each clip shows and
 writes the final, short video prompt for it.
 
-Provider: Google Gemini (free tier), through llm.ask_json().
+Provider: Xiaomi MiMo through OpenRouter, model config.DIRECTOR_MODEL, through llm.ask_json().
 
 Input:  a TripPlan from the planner (each stop has a one-line scene idea
         in video_prompt)
@@ -20,11 +20,12 @@ The orchestrator only calls direct_scenes().
 from dataclasses import replace
 
 import config
-from llm import LLMError, ask_json
+from llm import LLMError, ask_json, per_stop_schema, per_stop_values
 from models import TripPlan
 
-# Short prompts work best for the free video model and keep scenes focused.
-PROMPT_MAX_WORDS = 45
+# Room for camera, subject, motion, light, and style in one shot, without
+# so much detail that the video model loses focus in a short clip.
+PROMPT_MAX_WORDS = 70
 
 # Mock mode cycles through these, so you can see every scene gets its own move.
 CAMERA_MOVES = ["Slow push-in", "Sweeping orbit", "High pull-back reveal", "Low glide", "Rising crane"]
@@ -51,7 +52,7 @@ def direct_scenes(plan: TripPlan) -> TripPlan:
     if config.MOCK_MODE:
         prompts = _mock_prompts(plan)
     else:
-        prompts = _gemini_prompts(plan)
+        prompts = _llm_prompts(plan)
 
     stops = [replace(stop, video_prompt=_trim(prompt)) for stop, prompt in zip(plan.stops, prompts)]
     return replace(plan, stops=stops)
@@ -72,40 +73,24 @@ def _mock_prompts(plan: TripPlan) -> list[str]:
     ]
 
 
-# ---------- Real mode (Gemini) ----------
+# ---------- Real mode (DeepSeek) ----------
 
-SCENES_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "scenes": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {"video_prompt": {"type": "string"}},
-                "required": ["video_prompt"],
-            },
-        },
-    },
-    "required": ["scenes"],
-}
-
-
-def _gemini_prompts(plan: TripPlan) -> list[str]:
-    """Ask Gemini to direct every scene at once, then check its answer."""
+def _llm_prompts(plan: TripPlan) -> list[str]:
+    """Ask the model to direct every scene at once, then check its answer."""
     try:
-        answer = ask_json(_director_prompt(plan), SCENES_SCHEMA)
+        answer = ask_json(_director_prompt(plan), per_stop_schema(len(plan.stops)), config.DIRECTOR_MODEL)
     except LLMError as error:
         raise DirectorError(str(error)) from error
 
+    count = len(plan.stops)
     try:
-        prompts = [scene["video_prompt"].strip() for scene in answer["scenes"]]
+        prompts = per_stop_values(answer, count)
     except (KeyError, TypeError, AttributeError) as error:
-        raise DirectorError("Gemini's scene list was incomplete. Please try again.") from error
-    if len(prompts) != len(plan.stops) or not all(prompts):
         raise DirectorError(
-            f"Gemini should have directed {len(plan.stops)} scenes but gave {len(prompts)}. "
-            "Please try again."
-        )
+            f"The model should have directed {count} scenes, one per stop. Please try again."
+        ) from error
+    if not all(prompts):
+        raise DirectorError("The model's scene list was incomplete. Please try again.")
     return prompts
 
 
@@ -116,17 +101,37 @@ def _director_prompt(plan: TripPlan) -> str:
         f"Scene idea: {stop.video_prompt}"
         for n, stop in enumerate(plan.stops, start=1)
     )
-    return f"""You are the director of a short drone-style travel video.
-Each scene below becomes ONE silent {config.VIDEO_CLIP_SECONDS}-second clip, in this order:
+    return f"""You are an award-winning travel cinematographer directing a short aerial film.
+Each scene below becomes ONE silent {config.VIDEO_CLIP_SECONDS}-second clip, played in this order:
 
 {scenes}
 
-Write one video prompt per scene, in the same order. Rules:
-- One continuous drone camera move per clip, no cuts. Use a DIFFERENT move for each scene
-  (for example: slow push-in, orbit, pull-back reveal, low glide, rising crane).
-- Open the trip with a wide establishing shot; end it with a pull-back that feels like a goodbye.
-- Use the same time of day and light in every scene, so the clips feel like one video.
-- Show the scene's best landmark or view. Describe it concretely (shapes, colors, light).
-- No people's faces, no text, no logos.
-- At most {PROMPT_MAX_WORDS} words per prompt.
+Write exactly one video prompt per scene, as stop_1 to stop_{len(plan.stops)}. An AI video model reads each prompt,
+so write it as ONE vivid sentence that covers, in this order:
+1. Camera: one smooth, continuous drone move with its speed, height, and direction
+   (for example "slow, steady drone push-in at low altitude toward ...").
+2. Subject: the scene's most iconic REAL landmark or view, described concretely:
+   shapes, materials, colors, scale, and what surrounds it.
+3. Life: one or two gentle natural movements (waves rolling in, palm fronds swaying,
+   clouds drifting, cars gliding over a bridge) so the clip feels alive.
+4. Light: the same time of day and light words in every prompt.
+   Golden hour works best: warm low sun, long soft shadows, light haze.
+5. Look: end with "cinematic, photorealistic, smooth stabilized 4K aerial footage".
+
+Rules for the whole film:
+- Use a DIFFERENT camera move for each scene: slow push-in, sweeping orbit, high pull-back
+  reveal, low glide over water or road, rising crane over trees or rooftops, lateral tracking.
+- Scene 1 opens with a wide establishing shot. The last scene ends with a slow pull-back
+  and rise that feels like a goodbye.
+- Keep motion gentle and possible in {config.VIDEO_CLIP_SECONDS} seconds: no cuts, no fast spins,
+  no sudden zooms, no shaky footage.
+- Only describe what is really there. Do not invent buildings or scenery.
+- Never show close-up faces, readable text or signs, logos, watermarks, or split screens.
+- Present tense, no line breaks or lists inside a prompt, at most {PROMPT_MAX_WORDS} words each.
+
+Example of the quality we want (a different place; never copy it):
+"Slow, steady drone glide low over the still turquoise water of Lake Louise toward
+snow-capped peaks and Victoria Glacier, pine forest lining both shores, a red canoe drifting
+near the shore, mist lifting off the surface, warm golden-hour sunlight with long soft
+shadows, cinematic, photorealistic, smooth stabilized 4K aerial footage."
 """

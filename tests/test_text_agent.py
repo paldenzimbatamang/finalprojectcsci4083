@@ -1,7 +1,7 @@
 """
 Tests for agents/text_agent.py: mock mode and real mode.
 
-None of these call the real Gemini API (real-mode tests use a fake),
+None of these call the real model API (real-mode tests use a fake),
 so they're free and work offline.
 
 Run with:  pytest tests/test_text_agent.py
@@ -32,13 +32,14 @@ def mock_mode(monkeypatch):
 
 
 @pytest.fixture
-def fake_gemini(monkeypatch):
+def fake_llm(monkeypatch):
     """Real mode, but ask_json returns a canned answer and records the prompt."""
     monkeypatch.setattr(config, "MOCK_MODE", False)
     prompts = []
 
     def install(answer):
-        def fake_ask_json(prompt, schema):
+        def fake_ask_json(prompt, schema, model):
+            MODELS_USED.append(model)
             prompts.append(prompt)
             if isinstance(answer, Exception):
                 raise answer
@@ -61,12 +62,12 @@ def test_mock_fills_description_and_short_narrations(mock_mode):
     assert original.stops[0].narration == ""  # input plan not changed
 
 
-# ---------- Real mode (fake Gemini) ----------
+# ---------- Real mode (fake model) ----------
 
-def test_real_mode_uses_gemini_text(fake_gemini):
-    prompts = fake_gemini({
+def test_real_mode_uses_llm_text(fake_llm):
+    prompts = fake_llm({
         "description": "A Gulf Coast drive from a battleship to a lighthouse.",
-        "narrations": ["Mobile's mighty battleship guards the bay.", "Biloxi's lighthouse shines on the Gulf."],
+        "narrations": {"stop_1": "Mobile's mighty battleship guards the bay.", "stop_2": "Biloxi's lighthouse shines on the Gulf."},
     })
 
     plan = write_text(two_stop_plan())
@@ -80,29 +81,42 @@ def test_real_mode_uses_gemini_text(fake_gemini):
     assert f"at most {config.NARRATION_MAX_WORDS} words" in prompts[0]
 
 
-def test_real_mode_trims_narration_that_is_too_long(fake_gemini):
+def test_real_mode_trims_narration_that_is_too_long(fake_llm):
     too_long = " ".join(["word"] * (config.NARRATION_MAX_WORDS + 10))
-    fake_gemini({"description": "A trip.", "narrations": [too_long, "Short one."]})
+    fake_llm({"description": "A trip.", "narrations": {"stop_1": too_long, "stop_2": "Short one."}})
 
     plan = write_text(two_stop_plan())
 
     assert len(plan.stops[0].narration.split()) == config.NARRATION_MAX_WORDS
 
 
-def test_real_mode_wrong_number_of_narrations_is_an_error(fake_gemini):
-    fake_gemini({"description": "A trip.", "narrations": ["Only one."]})
+def test_real_mode_wrong_number_of_narrations_is_an_error(fake_llm):
+    fake_llm({"description": "A trip.", "narrations": {"stop_1": "Only one."}})
 
     with pytest.raises(TextAgentError, match="2 narrations"):
         write_text(two_stop_plan())
 
 
-def test_real_mode_gemini_failure_becomes_text_agent_error(fake_gemini):
-    fake_gemini(LLMError("Gemini is busy right now"))
+def test_real_mode_llm_failure_becomes_text_agent_error(fake_llm):
+    fake_llm(LLMError("The text model is busy right now"))
 
-    with pytest.raises(TextAgentError, match="Gemini is busy"):
+    with pytest.raises(TextAgentError, match="text model is busy"):
         write_text(two_stop_plan())
 
 
 def test_plan_with_no_stops_is_rejected(mock_mode):
     with pytest.raises(TextAgentError, match="no stops"):
         write_text(TripPlan(trip_text="nowhere"))
+
+
+MODELS_USED = []
+REAL_ANSWER = {"description": "A trip.", "narrations": {"stop_1": "One.", "stop_2": "Two."}}
+
+
+def test_real_mode_uses_its_own_llm_model(fake_llm):
+    MODELS_USED.clear()
+    fake_llm(REAL_ANSWER)
+
+    write_text(two_stop_plan())
+
+    assert MODELS_USED == [config.TEXT_MODEL]

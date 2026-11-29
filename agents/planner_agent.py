@@ -1,7 +1,7 @@
 """
 planner_agent.py - turns the user's trip text into a list of stops.
 
-Provider: Google Gemini (free tier), through llm.ask_json().
+Provider: DeepSeek through OpenRouter, model config.PLANNER_MODEL, through llm.ask_json().
 
 Input:  "Mobile, AL -> Biloxi, MS -> New Orleans, LA"
 Output: a TripPlan whose stops each have a name, attractions, and a
@@ -57,14 +57,14 @@ def plan_route(trip_text: str, feedback: str = "", previous_plan: TripPlan | Non
         _check_stop_count(plan)
         return plan
 
-    plan = _gemini_plan(trip_text, feedback, previous_plan)
+    plan = _llm_plan(trip_text, feedback, previous_plan)
     _check_stop_count(plan)
     return plan
 
 
-# ---------- Real mode (Gemini) ----------
+# ---------- Real mode (DeepSeek) ----------
 
-# The exact shape we ask Gemini for, so we can read its answer reliably.
+# The exact shape we ask the model for, so we can read its answer reliably.
 PLAN_SCHEMA = {
     "type": "object",
     "properties": {
@@ -85,10 +85,10 @@ PLAN_SCHEMA = {
 }
 
 
-def _gemini_plan(trip_text: str, feedback: str, previous_plan: TripPlan | None) -> TripPlan:
-    """Ask Gemini for the stops, then check its answer before trusting it."""
+def _llm_plan(trip_text: str, feedback: str, previous_plan: TripPlan | None) -> TripPlan:
+    """Ask the model for the stops, then check its answer before trusting it."""
     try:
-        answer = ask_json(_planner_prompt(trip_text, feedback, previous_plan), PLAN_SCHEMA)
+        answer = ask_json(_planner_prompt(trip_text, feedback, previous_plan), PLAN_SCHEMA, config.PLANNER_MODEL)
     except LLMError as error:
         raise PlannerError(str(error)) from error
 
@@ -102,14 +102,14 @@ def _gemini_plan(trip_text: str, feedback: str, previous_plan: TripPlan | None) 
             for item in answer["stops"]
         ]
     except (KeyError, TypeError, AttributeError) as error:
-        raise PlannerError("Gemini's plan was incomplete. Please try again.") from error
+        raise PlannerError("The model's plan was incomplete. Please try again.") from error
     if any(not stop.name or not stop.video_prompt for stop in stops):
-        raise PlannerError("Gemini's plan was incomplete. Please try again.")
+        raise PlannerError("The model's plan was incomplete. Please try again.")
     return TripPlan(trip_text=trip_text, stops=stops)
 
 
 def _planner_prompt(trip_text: str, feedback: str, previous_plan: TripPlan | None) -> str:
-    """Write the instructions for Gemini. Rules match what mock mode does."""
+    """Write the instructions for the model. Rules match what mock mode does."""
     prompt = f"""You plan short drone-video previews of road trips.
 
 The traveler typed this trip (between the lines):

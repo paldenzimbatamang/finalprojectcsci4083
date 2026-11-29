@@ -1,7 +1,7 @@
 """
 text_agent.py - writes the trip description and a short narration for each stop.
 
-Provider: Google Gemini (free tier), through llm.ask_json().
+Provider: Alibaba Qwen through OpenRouter, model config.TEXT_MODEL, through llm.ask_json().
 
 Input:  a TripPlan from the planner and scene director (stops have names
         and shot prompts, but no narration yet)
@@ -14,7 +14,7 @@ The orchestrator only calls write_text().
 from dataclasses import replace
 
 import config
-from llm import LLMError, ask_json
+from llm import LLMError, ask_json, per_stop_schema, per_stop_values
 from models import TripPlan
 
 
@@ -34,14 +34,14 @@ def write_text(plan: TripPlan) -> TripPlan:
     Raises TextAgentError with a readable message if anything goes wrong.
     """
     # WHY check first: with no stops there is nothing to describe, and this
-    # check stops us from making a useless Gemini call.
+    # check stops us from making a useless model call.
     if not plan.stops:
         raise TextAgentError("The plan has no stops, so there is nothing to describe.")
 
     if config.MOCK_MODE:
         description, narrations = _mock_text(plan)
     else:
-        description, narrations = _gemini_text(plan)
+        description, narrations = _llm_text(plan)
 
     stops = [replace(stop, narration=_trim(text)) for stop, text in zip(plan.stops, narrations)]
     return replace(plan, stops=stops, description=description)
@@ -69,40 +69,39 @@ def _mock_text(plan: TripPlan) -> tuple[str, list[str]]:
     return f"[MOCK] This trip visits {len(plan.stops)} stops: {names}.", narrations
 
 
-# ---------- Real mode (Gemini) ----------
+# ---------- Real mode (DeepSeek) ----------
 
-TEXT_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "description": {"type": "string"},
-        "narrations": {"type": "array", "items": {"type": "string"}},
-    },
-    "required": ["description", "narrations"],
-}
+def _text_schema(count: int) -> dict:
+    """The answer's shape: a description plus exactly one narration per stop."""
+    return {
+        "type": "object",
+        "properties": {"description": {"type": "string"}, "narrations": per_stop_schema(count)},
+        "required": ["description", "narrations"],
+    }
 
 
-def _gemini_text(plan: TripPlan) -> tuple[str, list[str]]:
-    """Ask Gemini for the description and narrations, then check its answer."""
+def _llm_text(plan: TripPlan) -> tuple[str, list[str]]:
+    """Ask the model for the description and narrations, then check its answer."""
     try:
-        answer = ask_json(_text_prompt(plan), TEXT_SCHEMA)
+        answer = ask_json(_text_prompt(plan), _text_schema(len(plan.stops)), config.TEXT_MODEL)
     except LLMError as error:
         raise TextAgentError(str(error)) from error
 
+    count = len(plan.stops)
     try:
         description = answer["description"].strip()
-        narrations = [text.strip() for text in answer["narrations"]]
+        narrations = per_stop_values(answer["narrations"], count)
     except (KeyError, TypeError, AttributeError) as error:
-        raise TextAgentError("Gemini's text was incomplete. Please try again.") from error
-    if len(narrations) != len(plan.stops) or not all(narrations) or not description:
         raise TextAgentError(
-            f"Gemini should have written {len(plan.stops)} narrations but gave {len(narrations)}. "
-            "Please try again."
-        )
+            f"The model should have written {count} narrations, one per stop. Please try again."
+        ) from error
+    if not all(narrations) or not description:
+        raise TextAgentError("The model's text was incomplete. Please try again.")
     return description, narrations
 
 
 def _text_prompt(plan: TripPlan) -> str:
-    """Write the instructions for Gemini, listing every stop in trip order."""
+    """Write the instructions for the model, listing every stop in trip order."""
     stops = "\n".join(
         f"{n}. {stop.name} (attractions: {', '.join(stop.attractions) or 'none listed'}). "
         f"On screen: {stop.video_prompt}"
@@ -116,7 +115,8 @@ Each stop below is one {config.VIDEO_CLIP_SECONDS}-second clip, in this order:
 
 Write:
 - description: a warm 2-4 sentence description of the whole trip, for a written handout.
-- narrations: one line per stop, in the same order, spoken over that stop's clip.
+- narrations: exactly one line per stop, as stop_1 to stop_{len(plan.stops)}, spoken over that
+  stop's clip. One line covers the whole stop, not each attraction.
   Each narration is at most {config.NARRATION_MAX_WORDS} words, so it fits the clip.
   Name the place, match what is on screen, and make the lines flow as one story.
 """

@@ -60,24 +60,40 @@ load_env_file()
 # main.py will also set this to True when you pass --mock.
 MOCK_MODE = os.environ.get("MOCK_MODE", "0").strip().lower() in ("1", "true", "yes")
 
-# Which Gemini model the planner, scene director, and text agents use.
-# Flash-Lite is on Gemini's free tier and is plenty for short travel text.
-# Change it in .env without touching code.
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+# Text and video both go through OpenRouter (one prepaid key, OPENROUTER_API_KEY).
+OPENROUTER_URL = "https://openrouter.ai/api/v1"
 
-# Video agent settings (free LTX-Video model on a public Hugging Face app).
-# WHY not Google Veo: Veo needs a billing account (the Google Cloud free
-# trial no longer pays for it for new accounts), and a Gemini API key can't
-# call Veo at all. This public app is free and needs no key. If it runs out
-# of its small free daily limit, put a free Hugging Face token in .env as
-# HF_TOKEN for a bigger one.
+# Language models: a DIFFERENT cheap Chinese model for each agent, each from
+# a different company (all well under a cent per trip, 1.5-4 seconds per call):
+#   planner  -> DeepSeek V4 Flash   (DeepSeek)
+#   director -> MiMo V2.6 Flash     (Xiaomi)
+#   text     -> Qwen 3.8 Flash      (Alibaba)
+# All three follow our JSON schema with thinking turned off (tested on real
+# trips). MiniMax M3.1 Flash was rejected: it can't turn thinking off.
+# Change any of them in .env without touching code (OpenRouter model ids).
+PLANNER_MODEL = os.environ.get("PLANNER_MODEL", "deepseek/deepseek-v4-flash")
+DIRECTOR_MODEL = os.environ.get("DIRECTOR_MODEL", "xiaomi/mimo-v2.6-flash")
+TEXT_MODEL = os.environ.get("TEXT_MODEL", "qwen/qwen3.8-flash")
+
+# Video agent settings. VIDEO_PROVIDER picks where the clips come from:
+#   "openrouter" (default): ByteDance's Seedance 2.0 Mini through OpenRouter,
+#       the cheapest Chinese text-to-video model there. About $0.17 per
+#       5-second 480p clip (assembly scales it up to 1280x720).
+#   "ltx": the free LTX-Video app on Hugging Face. Costs nothing but has a small
+#       daily limit (a free HF_TOKEN in .env raises it a little).
+# The professor requires a different provider for every agent: DeepSeek
+# (planner), Xiaomi (director), Alibaba (text), ByteDance (video), ElevenLabs (audio).
+VIDEO_PROVIDER = os.environ.get("VIDEO_PROVIDER", "openrouter").strip().lower()
+VIDEO_MODEL = os.environ.get("VIDEO_MODEL", "bytedance/seedance-2.0-mini")  # OpenRouter model id
+VIDEO_RESOLUTION = os.environ.get("VIDEO_RESOLUTION", "480p")  # 480p is the cheapest size
+# The free LTX app's settings (only used when VIDEO_PROVIDER=ltx).
 VIDEO_SPACE = os.environ.get("VIDEO_SPACE", "Lightricks/ltx-video-distilled")
 # 704x512 is what the free app makes reliably; assembly scales it to 1280x720.
 VIDEO_WIDTH = 704
 VIDEO_HEIGHT = 512
 # How long each clip is. 3 stops x 5 seconds = a 15-second demo.
-VIDEO_CLIP_SECONDS = int(os.environ.get("VIDEO_CLIP_SECONDS", "5"))
-# Give up on one clip after this long (the free app sometimes has a queue).
+VIDEO_CLIP_SECONDS = int(os.environ.get("VIDEO_CLIP_SECONDS") or "5")  # blank in .env = 5
+# Give up on one clip after this long (video services sometimes have a queue).
 VIDEO_TIMEOUT_SECONDS = 300
 
 # Narration length cap: people speak about 2.5 words per second, so a
@@ -88,7 +104,7 @@ NARRATION_MAX_WORDS = int(VIDEO_CLIP_SECONDS * 2.5)
 
 def get_api_key(name: str) -> str:
     """
-    Return the API key called `name` (e.g. "GEMINI_API_KEY").
+    Return the API key called `name` (e.g. "OPENROUTER_API_KEY").
 
     WHY a function instead of reading os.environ directly: if the key is
     missing we want ONE clear message that says how to fix it, not a
@@ -155,3 +171,8 @@ def voiceover_preview_path(run_dir: Path) -> Path:
 
 def description_path(run_dir: Path) -> Path:
     return run_dir / "trip_description.md"
+
+
+def cloud_url_path(run_dir: Path) -> Path:
+    """The video's Cloudinary link, saved so the web page still has it after a restart."""
+    return run_dir / "cloud_url.txt"

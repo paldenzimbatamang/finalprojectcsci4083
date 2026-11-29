@@ -1,8 +1,8 @@
 # Install with:  pip install -r requirements.txt
 # Versions are pinned so every teammate gets exactly the same libraries.
 
-google-genai==3.6.1  # Gemini API (planner, scene director + text agents)
 pytest==9.2.0      # running the tests
 gradio_client==2.7.2  # free LTX-Video app (video agent)
+httpx==0.29.0         # OpenRouter calls (text + video agents)
 elevenlabs==2.39.0    # ElevenLabs voiceover (audio agent)
 flask==3.1.3          # web page (web.py)

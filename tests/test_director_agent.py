@@ -1,7 +1,7 @@
 """
 Tests for agents/director_agent.py, the scene director.
 
-None of these call the real Gemini API (real-mode tests use a fake),
+None of these call the real model API (real-mode tests use a fake),
 so they're free and work offline.
 
 Run with:  pytest tests/test_director_agent.py
@@ -33,13 +33,14 @@ def mock_mode(monkeypatch):
 
 
 @pytest.fixture
-def fake_gemini(monkeypatch):
+def fake_llm(monkeypatch):
     """Real mode, but ask_json returns a canned answer and records the prompt."""
     monkeypatch.setattr(config, "MOCK_MODE", False)
     prompts = []
 
     def install(answer):
-        def fake_ask_json(prompt, schema):
+        def fake_ask_json(prompt, schema, model):
+            MODELS_USED.append(model)
             prompts.append(prompt)
             if isinstance(answer, Exception):
                 raise answer
@@ -63,14 +64,14 @@ def test_mock_gives_every_scene_a_different_camera_move(mock_mode):
     assert original.stops[1].video_prompt == "The white lighthouse."  # input plan not changed
 
 
-# ---------- Real mode (fake Gemini) ----------
+# ---------- Real mode (fake model) ----------
 
-def test_real_mode_directs_all_scenes_in_one_request(fake_gemini):
-    prompts = fake_gemini({"scenes": [
-        {"video_prompt": "Slow push-in toward the USS Alabama at golden hour."},
-        {"video_prompt": "Orbit around the Biloxi Lighthouse at golden hour."},
-        {"video_prompt": "High pull-back over French Quarter rooftops at golden hour."},
-    ]})
+def test_real_mode_directs_all_scenes_in_one_request(fake_llm):
+    prompts = fake_llm({
+        "stop_1": "Slow push-in toward the USS Alabama at golden hour.",
+        "stop_2": "Orbit around the Biloxi Lighthouse at golden hour.",
+        "stop_3": "High pull-back over French Quarter rooftops at golden hour.",
+    })
 
     plan = direct_scenes(three_stop_plan())
 
@@ -85,29 +86,42 @@ def test_real_mode_directs_all_scenes_in_one_request(fake_gemini):
     assert f"{config.VIDEO_CLIP_SECONDS}-second" in request
 
 
-def test_real_mode_trims_overlong_prompts(fake_gemini):
+def test_real_mode_trims_overlong_prompts(fake_llm):
     long_prompt = " ".join(["word"] * (PROMPT_MAX_WORDS + 20))
-    fake_gemini({"scenes": [{"video_prompt": long_prompt}] * 3})
+    fake_llm({f"stop_{n}": long_prompt for n in (1, 2, 3)})
 
     plan = direct_scenes(three_stop_plan())
 
     assert all(len(s.video_prompt.split()) == PROMPT_MAX_WORDS for s in plan.stops)
 
 
-def test_real_mode_wrong_number_of_scenes_is_an_error(fake_gemini):
-    fake_gemini({"scenes": [{"video_prompt": "Only one scene."}]})
+def test_real_mode_wrong_number_of_scenes_is_an_error(fake_llm):
+    fake_llm({"stop_1": "Only one scene."})
 
     with pytest.raises(DirectorError, match="3 scenes"):
         direct_scenes(three_stop_plan())
 
 
-def test_real_mode_gemini_failure_becomes_director_error(fake_gemini):
-    fake_gemini(LLMError("Gemini is busy right now"))
+def test_real_mode_llm_failure_becomes_director_error(fake_llm):
+    fake_llm(LLMError("The text model is busy right now"))
 
-    with pytest.raises(DirectorError, match="Gemini is busy"):
+    with pytest.raises(DirectorError, match="text model is busy"):
         direct_scenes(three_stop_plan())
 
 
 def test_plan_with_no_stops_is_rejected(mock_mode):
     with pytest.raises(DirectorError, match="no stops"):
         direct_scenes(TripPlan(trip_text="nowhere"))
+
+
+MODELS_USED = []
+REAL_ANSWER = {"stop_1": "Push-in.", "stop_2": "Orbit.", "stop_3": "Pull-back."}
+
+
+def test_real_mode_uses_its_own_llm_model(fake_llm):
+    MODELS_USED.clear()
+    fake_llm(REAL_ANSWER)
+
+    direct_scenes(three_stop_plan())
+
+    assert MODELS_USED == [config.DIRECTOR_MODEL]
