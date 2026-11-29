@@ -141,3 +141,17 @@ def audio_path(run_dir: Path, stop_number: int) -> Path:
 
 def run_log_path(run_dir: Path) -> Path:
     return run_dir / "run_log.csv"
+
+
+# The final files assembly makes, one set per run.
+
+def silent_preview_path(run_dir: Path) -> Path:
+    return run_dir / "preview_silent.mp4"
+
+
+def voiceover_preview_path(run_dir: Path) -> Path:
+    return run_dir / "preview_with_voiceover.mp4"
+
+
+def description_path(run_dir: Path) -> Path:
+    return run_dir / "trip_description.md"
