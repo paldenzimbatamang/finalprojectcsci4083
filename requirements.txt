@@ -1,7 +1,7 @@
 # Install with:  pip install -r requirements.txt
 # Versions are pinned so every teammate gets exactly the same libraries.
 
-anthropic==2.8.0   # Claude API (planner + text agents)
+google-genai==3.6.1  # Gemini API (planner, scene director + text agents)
 pytest==9.2.0      # running the tests
 gradio_client==2.7.2  # free LTX-Video app (video agent)
 

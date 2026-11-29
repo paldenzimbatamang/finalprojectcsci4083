@@ -60,12 +60,10 @@ load_env_file()
 # main.py will also set this to True when you pass --mock.
 MOCK_MODE = os.environ.get("MOCK_MODE", "0").strip().lower() in ("1", "true", "yes")
 
-# Which Claude model each agent uses. Change them in .env without touching code.
-# The planner uses Sonnet because picking stops and writing short prompts is a
-# simple task, and Sonnet costs half as much as Opus.
-PLANNER_MODEL = os.environ.get("PLANNER_MODEL", "claude-sonnet-5-5")
-# The text agent's model (decided when we build the text agent).
-CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-opus-5-5")
+# Which Gemini model the planner, scene director, and text agents use.
+# Flash-Lite is on Gemini's free tier and is plenty for short travel text.
+# Change it in .env without touching code.
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 # Video agent settings (free LTX-Video model on a public Hugging Face app).
 # WHY not Google Veo: Veo needs a billing account (the Google Cloud free
@@ -90,7 +88,7 @@ NARRATION_MAX_WORDS = int(VIDEO_CLIP_SECONDS * 2.5)
 
 def get_api_key(name: str) -> str:
     """
-    Return the API key called `name` (e.g. "ANTHROPIC_API_KEY").
+    Return the API key called `name` (e.g. "GEMINI_API_KEY").
 
     WHY a function instead of reading os.environ directly: if the key is
     missing we want ONE clear message that says how to fix it, not a
