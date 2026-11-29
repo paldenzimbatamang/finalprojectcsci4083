@@ -40,7 +40,8 @@ class FakeJob:
         self.timeout = timeout
         if self.error:
             raise self.error
-        return {"video": str(self.video_file), "subtitles": None}, 42
+        url = f"https://video.app/gradio_api/file={self.video_file.name}"
+        return {"video": {"path": "/tmp/gradio/x.mp4", "url": url}, "subtitles": None}, 42
 
     def cancel(self):
         self.cancelled = True
@@ -75,8 +76,14 @@ def fake_app(monkeypatch, tmp_path):
         connections.append(1)
         return app
 
+    def download(url, out_path):
+        app.downloads.append(url)
+        out_path.write_bytes(video_file.read_bytes())
+
     monkeypatch.setattr(video_agent, "_video_client", connect)
+    monkeypatch.setattr(video_agent, "_download", download)
     app.connections = connections
+    app.downloads = []
     return app
 
 
@@ -172,6 +179,7 @@ def test_real_mode_asks_video_app_for_each_prompt_and_saves_clips(fake_app, tmp_
     assert (request["width_ui"], request["height_ui"]) == (config.VIDEO_WIDTH, config.VIDEO_HEIGHT)
     assert fake_app.jobs[0].timeout == config.VIDEO_TIMEOUT_SECONDS
     assert len(fake_app.connections) == 1  # one connection reused for every stop
+    assert fake_app.downloads == ["https://video.app/gradio_api/file=from_app.mp4"] * 2
 
 
 def test_real_mode_failure_gives_clear_error_and_no_file(fake_app, tmp_path):

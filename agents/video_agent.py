@@ -11,7 +11,6 @@ The orchestrator only calls make_clips().
 """
 
 import os
-import shutil
 from pathlib import Path
 
 import config
@@ -127,8 +126,30 @@ def _generate_clip(app, prompt: str, stop_number: int, out_path: Path) -> None:
             "Hugging Face token to .env as HF_TOKEN, or run with --mock."
         ) from error
 
-    # The app saves the clip in a temporary folder; copy it into our run folder.
-    shutil.copyfile(video["video"], out_path)
+    # The app keeps the finished clip on its server; download it into our run folder.
+    _download(video["video"]["url"], out_path)
+
+
+def _download(url: str, out_path: Path) -> None:
+    """
+    Save the finished clip from the video app.
+
+    WHY not let gradio_client download it: its built-in download sometimes
+    gets "403 Forbidden" when a Hugging Face token is set, while a plain
+    request for the same file works.
+    """
+    import httpx  # installed with gradio_client
+
+    try:
+        with httpx.stream("GET", url, follow_redirects=True, timeout=120) as response:
+            response.raise_for_status()
+            with out_path.open("wb") as file:
+                for chunk in response.iter_bytes():
+                    file.write(chunk)
+    except httpx.HTTPError as error:
+        raise VideoAgentError(
+            f"The clip was made but couldn't be downloaded ({error}). Try again."
+        ) from error
 
 
 def _video_client():
@@ -141,7 +162,8 @@ def _video_client():
         ) from error
     try:
         # HF_TOKEN is optional: without it we use the smaller anonymous daily limit.
-        return Client(config.VIDEO_SPACE, token=os.environ.get("HF_TOKEN") or None, verbose=False)
+        return Client(config.VIDEO_SPACE, token=os.environ.get("HF_TOKEN") or None,
+                      verbose=False, download_files=False)  # we download clips ourselves
     except Exception as error:
         raise VideoAgentError(
             f"Couldn't connect to the free video app ({config.VIDEO_SPACE}). "
