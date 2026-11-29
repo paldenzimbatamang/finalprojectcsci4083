@@ -62,7 +62,7 @@ def _trim(narration: str) -> str:
 def _mock_text(plan: TripPlan) -> tuple[str, list[str]]:
     """Write fake text with no API call (free, works without an API key)."""
     narrations = [
-        f"Stop {number}: welcome to {stop.name}, a great place to explore."
+        f"Stop {number}: welcome to {stop.name}."
         for number, stop in enumerate(plan.stops, start=1)
     ]
     names = ", ".join(stop.name for stop in plan.stops)

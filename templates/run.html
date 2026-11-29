@@ -2,42 +2,30 @@
 {% block title %}{{ plan.trip_text }}{% endblock %}
 {% block head %}{% if run.status == "producing" %}<meta http-equiv="refresh" content="3">{% endif %}{% endblock %}
 {% block body %}
-  <h2>{{ plan.trip_text }}</h2>
+  <h1>{{ plan.trip_text | replace("->", "→") }}</h1>
 
-  {% if run.status == "quit" %}
-    <p>Stopped at review. No video or audio was made. <a href="/">Plan another trip</a></p>
-  {% elif run.status == "producing" %}
-    <p><strong>Making your video...</strong> <span class="muted">This page refreshes every 3 seconds.</span></p>
-  {% elif run.status == "failed" %}
-    <div class="error"><strong>Stopped:</strong> {{ run.error }}</div>
-    <p class="muted">Clips and audio already made are kept; fix the problem and run the trip again to reuse them.</p>
-  {% endif %}
+  {% if run.status == "producing" %}
+    <div class="making" role="status">
+      <div class="bar" aria-hidden="true"></div>
+      <p class="muted">Making your video. This usually takes about a minute.</p>
+    </div>
 
-  {% if run.status == "done" %}
-    <h2>Your trip video</h2>
+  {% elif run.status == "done" %}
     <video controls playsinline src="{{ url_for('files', run_id=run_id, name='preview_with_voiceover.mp4') }}"></video>
-    <p class="muted">Clips, voiceover, and narration captions in one video.
-      Downloads: <a href="{{ url_for('files', run_id=run_id, name='preview_with_voiceover.mp4') }}" download>trip video</a>
-      &middot; <a href="{{ url_for('files', run_id=run_id, name='preview_silent.mp4') }}" download>official silent preview (preview_silent.mp4, no audio track)</a>
-      &middot; <a href="{{ url_for('files', run_id=run_id, name='trip_description.md') }}" download>trip_description.md</a></p>
-  {% endif %}
+    {% if plan.description %}<p class="description">{{ plan.description }}</p>{% endif %}
+    <p class="links">
+      <a href="{{ url_for('files', run_id=run_id, name='preview_with_voiceover.mp4') }}" download>Download video</a>
+      <a href="{{ url_for('files', run_id=run_id, name='preview_silent.mp4') }}" download>Silent version</a>
+      <a href="{{ url_for('files', run_id=run_id, name='trip_description.md') }}" download>Description</a>
+      <a href="/">New trip</a>
+    </p>
 
-  {% if run.status in ("done", "failed", "producing") %}
-    <h2>Trip description</h2>
-    <p>{{ plan.description }}</p>
-    {% for stop in plan.stops %}
-      <p><strong>Scene {{ loop.index }}: {{ stop.name }}</strong><br>
-        <em>{{ stop.narration }}</em>
-      </p>
-    {% endfor %}
-    {% if run.status == "done" %}<p><a href="/">Plan another trip</a></p>{% endif %}
-  {% endif %}
+  {% elif run.status == "failed" %}
+    <div class="error" role="alert"><strong>The video couldn't be made</strong><p>{{ run.error }}</p></div>
+    <p><a href="/">Try again</a></p>
 
-  {% if steps %}
-    <h2>Agent steps</h2>
-    <table>
-      <tr><th>Step</th><th>Seconds</th><th>Result</th></tr>
-      {% for step in steps %}<tr><td>{{ step.step }}</td><td>{{ step.seconds }}</td><td>{{ step.result }}{% if step.error %}: {{ step.error }}{% endif %}</td></tr>{% endfor %}
-    </table>
+  {% else %}
+    <p>Stopped at review. No video or audio was made.</p>
+    <p><a href="/">Plan another trip</a></p>
   {% endif %}
 {% endblock %}

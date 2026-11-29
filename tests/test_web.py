@@ -71,7 +71,8 @@ def test_full_flow_plan_review_approve_and_watch_results(client):
 
     run_page = client.get(run_url).get_data(as_text=True)
     assert "<video" in run_page and "preview_silent.mp4" in run_page
-    assert "Hello from the Biloxi lighthouse." in run_page  # the reviewer's edit was used
+    run_id = run_url.rsplit("/", 1)[1]
+    assert web.load_plan(run_id).stops[1].narration == "Hello from the Biloxi lighthouse."  # edit was used
     video = client.get(f"{run_url}/files/preview_silent.mp4")
     assert video.status_code == 200 and video.mimetype == "video/mp4"
 

@@ -1,42 +1,51 @@
 {% extends "base.html" %}
-{% block title %}Review: {{ plan.trip_text }}{% endblock %}
+{% block title %}Review · {{ plan.trip_text }}{% endblock %}
 {% block body %}
-  <h2>Review the plan before anything is filmed</h2>
-  <p class="muted">Trip: <strong>{{ plan.trip_text }}</strong>. Edit anything below, then approve, ask for a new plan, or quit.</p>
+  <h1>{{ plan.trip_text | replace("->", "→") }}</h1>
+  <p class="muted">Check what each scene will say. Nothing is filmed until you approve.</p>
   {% if problems %}
-    <div class="error">Can't continue yet:
+    <div class="error" role="alert"><strong>Can't continue yet</strong>
       <ul>{% for problem in problems %}<li>{{ problem }}</li>{% endfor %}</ul>
     </div>
   {% endif %}
 
   <form method="post">
-    <label for="description">Trip description</label>
-    <textarea id="description" name="description" rows="3">{{ plan.description }}</textarea>
+    <ol class="scenes">
+      {% for stop in plan.stops %}{% set n = loop.index %}
+      <li class="scene">
+        <h2><span class="order">{{ n }}</span> {{ stop.name }}</h2>
+        <input type="hidden" name="stop{{ n }}_name" value="{{ stop.name }}">
+        <label class="sr-only" for="stop{{ n }}_narration">Narration for {{ stop.name }}</label>
+        <textarea id="stop{{ n }}_narration" name="stop{{ n }}_narration" rows="2">{{ stop.narration }}</textarea>
+        <details{% if problems %} open{% endif %}>
+          <summary>Shot details</summary>
+          <label class="field-label" for="stop{{ n }}_video_prompt">What the camera shows</label>
+          <textarea id="stop{{ n }}_video_prompt" name="stop{{ n }}_video_prompt" rows="3">{{ stop.video_prompt }}</textarea>
+          <label class="field-label" for="stop{{ n }}_attractions">Attractions, comma-separated</label>
+          <input type="text" id="stop{{ n }}_attractions" name="stop{{ n }}_attractions" value="{{ stop.attractions | join(', ') }}">
+        </details>
+      </li>
+      {% endfor %}
+    </ol>
 
-    {% for stop in plan.stops %}{% set n = loop.index %}
-    <fieldset>
-      <legend>Scene {{ n }}</legend>
-      <label for="stop{{ n }}_name">Place</label>
-      <input type="text" id="stop{{ n }}_name" name="stop{{ n }}_name" value="{{ stop.name }}">
-      <label for="stop{{ n }}_attractions">Attractions <span class="muted">(comma-separated)</span></label>
-      <input type="text" id="stop{{ n }}_attractions" name="stop{{ n }}_attractions" value="{{ stop.attractions | join(', ') }}">
-      <label for="stop{{ n }}_video_prompt">Shot (scene director's video prompt)</label>
-      <textarea id="stop{{ n }}_video_prompt" name="stop{{ n }}_video_prompt" rows="3">{{ stop.video_prompt }}</textarea>
-      <label for="stop{{ n }}_narration">Narration</label>
-      <textarea id="stop{{ n }}_narration" name="stop{{ n }}_narration" rows="2">{{ stop.narration }}</textarea>
-    </fieldset>
-    {% endfor %}
+    <details class="more"{% if problems %} open{% endif %}>
+      <summary>Trip description</summary>
+      <label class="sr-only" for="description">Trip description</label>
+      <textarea id="description" name="description" rows="4">{{ plan.description }}</textarea>
+    </details>
 
-    <div class="row">
-      <button class="primary" type="submit" name="action" value="approve">Approve and make the video</button>
-      <button type="submit" name="action" value="quit" formnovalidate>Quit</button>
+    <div class="actions" style="margin-top: 1.5rem">
+      <button class="primary" type="submit" name="action" value="approve" data-busy="Starting…">Make the video</button>
+      <button class="quiet" type="submit" name="action" value="quit">Cancel</button>
     </div>
-    <div class="row">
-      <div class="grow">
-        <label for="feedback">Not right? Tell the agents what to change</label>
+
+    <details class="more">
+      <summary>Not right? Ask for a new plan</summary>
+      <div class="inline">
+        <label class="sr-only" for="feedback">What should change</label>
         <input type="text" id="feedback" name="feedback" placeholder="e.g. show sunset shots" maxlength="1000">
+        <button type="submit" name="action" value="regenerate" data-busy="Re-planning…">Regenerate</button>
       </div>
-      <button type="submit" name="action" value="regenerate">Regenerate plan</button>
-    </div>
+    </details>
   </form>
 {% endblock %}

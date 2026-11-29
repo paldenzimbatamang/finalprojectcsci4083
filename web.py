@@ -7,7 +7,7 @@ Run:  python web.py --mock      then open http://127.0.0.1:5000
 Pages:
   /                         type a trip
   /runs/<id>/review         HUMAN REVIEW: edit, approve, regenerate, or quit
-  /runs/<id>                progress while video + audio are made, then one combined video
+  /runs/<id>                a progress bar while video + audio are made, then the video
 
 It calls the same orchestrator functions as the command line:
 plan_trip() before review, produce() after approval. Production runs in a
@@ -18,7 +18,6 @@ serves the three final files by name, and refuses form posts from other websites
 """
 
 import argparse
-import csv
 import sys
 import threading
 from dataclasses import replace
@@ -141,9 +140,9 @@ def review(run_id):
 
 @app.get("/runs/<run_id>")
 def run_page(run_id):
-    run_dir = run_dir_for(run_id)
-    return render_template("run.html", run_id=run_id, run=RUNS[run_id], plan=load_plan(run_id),
-                           steps=read_log(run_dir), mock=config.MOCK_MODE)
+    plan = load_plan(run_id)  # also gives 404 for unknown runs
+    return render_template("run.html", run_id=run_id, run=RUNS[run_id], plan=plan,
+                           mock=config.MOCK_MODE)
 
 
 @app.get("/runs/<run_id>/files/<path:name>")
@@ -188,15 +187,6 @@ def produce_in_background(run_id: str, approved: TripPlan) -> None:
         RUNS[run_id].update(status="failed", error=str(error))
     finally:
         PRODUCTION_LOCK.release()
-
-
-def read_log(run_dir) -> list[dict]:
-    """The run_log.csv rows, for the progress list."""
-    path = config.run_log_path(run_dir)
-    if not path.exists():
-        return []
-    with path.open(newline="", encoding="utf-8") as file:
-        return list(csv.DictReader(file))
 
 
 def main(argv: list[str] | None = None) -> None:
