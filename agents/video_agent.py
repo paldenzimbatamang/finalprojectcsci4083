@@ -1,8 +1,10 @@
 """
 video_agent.py - makes one silent drone-style clip per trip stop.
 
-Provider: the free LTX-Video model on a public Hugging Face app
-(config.VIDEO_SPACE). No API key or billing needed.
+Provider (config.VIDEO_PROVIDER):
+  "openrouter" (default): ByteDance Seedance 2.0 Mini (config.VIDEO_MODEL)
+                          through OpenRouter's video API, paid from credits.
+  "ltx":                  the free LTX-Video app on Hugging Face (config.VIDEO_SPACE).
 
 Input:  an approved TripPlan (every stop has a video_prompt)
 Output: clips/stop_N.mp4, one silent clip per stop, in stop order.
@@ -11,13 +13,22 @@ The orchestrator only calls make_clips().
 """
 
 import os
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import config
 from mock_media import make_mock_clip
 from models import TripPlan
 
-# Things we never want in a travel clip. The video app avoids whatever is listed here.
+PROVIDERS = ("openrouter", "ltx")
+
+# OpenRouter's video API: submit a job, check it every POLL_SECONDS, download the mp4.
+OPENROUTER_URL = config.OPENROUTER_URL
+POLL_SECONDS = 10
+FINISHED = {"completed", "failed", "cancelled", "expired"}
+
+# Things we never want in a travel clip. The LTX app avoids whatever is listed here.
 NEGATIVE_PROMPT = "worst quality, inconsistent motion, blurry, jittery, distorted, text, watermark"
 
 
@@ -39,17 +50,33 @@ def make_clips(plan: TripPlan, run_dir: Path) -> list[Path]:
     Raises VideoAgentError with a readable message if anything goes wrong.
     """
     _check_plan(plan)
+    if not config.MOCK_MODE and config.VIDEO_PROVIDER not in PROVIDERS:
+        raise VideoAgentError(
+            f"VIDEO_PROVIDER is '{config.VIDEO_PROVIDER}'. Set it to one of: {', '.join(PROVIDERS)}."
+        )
 
     paths = [config.clip_path(run_dir, number) for number in range(1, len(plan.stops) + 1)]
-    app = None  # connect only if a clip actually needs making
+    todo = []
     for number, (stop, path) in enumerate(zip(plan.stops, paths), start=1):
         if path.exists():
             print(f"[video] Stop {number}: reusing {path.name} (made by an earlier run)")
-            continue
-        print(f"[video] Stop {number}: making clip for {stop.name}...")
-        if not config.MOCK_MODE and app is None:
-            app = _video_client()
-        _make_one_clip(app, stop.video_prompt, number, path)
+        else:
+            todo.append((number, stop, path))
+    if not todo:
+        return paths
+
+    is_ltx = not config.MOCK_MODE and config.VIDEO_PROVIDER == "ltx"
+    app = _video_client() if is_ltx else None  # the LTX app connection, only if needed
+    # WHY all clips at once: each one takes 1-2 minutes on OpenRouter, so three
+    # in parallel finish in about the time of one. The free LTX app has a small
+    # queue, so it still gets one clip at a time.
+    with ThreadPoolExecutor(max_workers=1 if is_ltx else len(todo)) as pool:
+        jobs = []
+        for number, stop, path in todo:
+            print(f"[video] Stop {number}: making clip for {stop.name}...")
+            jobs.append(pool.submit(_make_one_clip, app, stop.video_prompt, number, path))
+        for job in jobs:
+            job.result()  # re-raises the first error, in stop order
     return paths
 
 
@@ -85,6 +112,8 @@ def _make_one_clip(app, prompt: str, stop_number: int, path: Path) -> None:
     try:
         if config.MOCK_MODE:
             make_mock_clip(partial, stop_number, config.VIDEO_CLIP_SECONDS)
+        elif config.VIDEO_PROVIDER == "openrouter":
+            _openrouter_clip(prompt, stop_number, partial)
         else:
             _generate_clip(app, prompt, stop_number, partial)
         partial.replace(path)
@@ -92,8 +121,88 @@ def _make_one_clip(app, prompt: str, stop_number: int, path: Path) -> None:
         partial.unlink(missing_ok=True)  # clean up if anything above failed
 
 
+# ---------- Provider: OpenRouter (default) ----------
+
+def _openrouter_clip(prompt: str, stop_number: int, out_path: Path) -> None:
+    """Submit one clip to OpenRouter, wait for it to finish, and download it."""
+    label = f"Stop {stop_number}"
+    request = {
+        "model": config.VIDEO_MODEL,
+        "prompt": prompt,
+        "duration": config.VIDEO_CLIP_SECONDS,
+        "resolution": config.VIDEO_RESOLUTION,
+        "aspect_ratio": "16:9",
+        "generate_audio": False,  # clips stay silent; the voiceover is made separately
+    }
+    with _openrouter_http(config.get_api_key("OPENROUTER_API_KEY")) as http:
+        job = _openrouter_call(http, "POST", "/videos", label, json=request)
+        job_id = job["id"]
+        deadline = time.monotonic() + config.VIDEO_TIMEOUT_SECONDS
+        while job.get("status") not in FINISHED:
+            if time.monotonic() > deadline:
+                raise VideoAgentError(
+                    f"{label}: the video took longer than {config.VIDEO_TIMEOUT_SECONDS} seconds. "
+                    "OpenRouter may still finish (and charge for) it; check openrouter.ai/activity "
+                    "before trying again."
+                )
+            time.sleep(POLL_SECONDS)
+            job = _openrouter_call(http, "GET", f"/videos/{job_id}", label)
+        if job["status"] != "completed":
+            raise VideoAgentError(f"{label}: OpenRouter {job['status']} the video: {job.get('error') or 'no reason given'}.")
+        _openrouter_download(http, job_id, label, out_path)
+
+
+def _openrouter_http(api_key: str):
+    """An HTTP client that sends the OpenRouter key with every request."""
+    import httpx  # installed with gradio_client
+
+    return httpx.Client(base_url=OPENROUTER_URL, headers={"Authorization": f"Bearer {api_key}"}, timeout=60)
+
+
+# Plain-English help for OpenRouter's error codes.
+OPENROUTER_HELP = {
+    401: "The OPENROUTER_API_KEY in .env isn't valid. Copy it again from openrouter.ai/keys.",
+    402: "Your OpenRouter credits ran out. Add credits at openrouter.ai/credits.",
+    403: "OpenRouter refused the request (spending limit, or the prompt was flagged). Edit the shot and try again.",
+    429: "OpenRouter is rate-limiting us. Wait a minute and try again.",
+}
+
+
+def _openrouter_call(http, method: str, path: str, label: str, **kwargs) -> dict:
+    """One OpenRouter API call; any error becomes a readable VideoAgentError."""
+    import httpx
+
+    try:
+        response = http.request(method, path, **kwargs)
+    except httpx.HTTPError as error:
+        raise VideoAgentError(f"{label}: couldn't reach OpenRouter ({error}). Check your internet connection.") from error
+    if response.status_code >= 400:
+        try:
+            message = response.json()["error"]["message"]
+        except (ValueError, KeyError, TypeError):
+            message = response.text[:200]
+        help_text = OPENROUTER_HELP.get(response.status_code, "Try again in a minute.")
+        raise VideoAgentError(f"{label}: OpenRouter error {response.status_code} ({message}). {help_text}")
+    return response.json()
+
+
+def _openrouter_download(http, job_id: str, label: str, out_path: Path) -> None:
+    """Save the finished mp4. Right after finishing, the file can need a few more seconds (409)."""
+    for _attempt in range(3):
+        response = http.get(f"/videos/{job_id}/content", params={"index": 0}, timeout=120)
+        if response.status_code != 409:
+            break
+        time.sleep(POLL_SECONDS)
+    if response.status_code != 200:
+        raise VideoAgentError(f"{label}: the video was made but couldn't be downloaded "
+                              f"(error {response.status_code}). Try again.")
+    out_path.write_bytes(response.content)
+
+
+# ---------- Provider: free LTX app on Hugging Face ----------
+
 def _generate_clip(app, prompt: str, stop_number: int, out_path: Path) -> None:
-    """Ask the free video app for one clip and save it at out_path."""
+    """Ask the free LTX video app for one clip and save it at out_path."""
     job = app.submit(
         prompt=prompt,
         negative_prompt=NEGATIVE_PROMPT,
