@@ -14,11 +14,12 @@
   {% endif %}
 
   {% if run.status == "done" %}
-    <h2>Preview with voiceover</h2>
-    <video controls src="{{ url_for('files', run_id=run_id, name='preview_with_voiceover.mp4') }}"></video>
-    <h2>Official silent preview</h2>
-    <video controls muted src="{{ url_for('files', run_id=run_id, name='preview_silent.mp4') }}"></video>
-    <p class="muted">The silent preview has no audio track at all; the voiceover is made separately.</p>
+    <h2>Your trip video</h2>
+    <video controls playsinline src="{{ url_for('files', run_id=run_id, name='preview_with_voiceover.mp4') }}"></video>
+    <p class="muted">Clips, voiceover, and narration captions in one video.
+      Downloads: <a href="{{ url_for('files', run_id=run_id, name='preview_with_voiceover.mp4') }}" download>trip video</a>
+      &middot; <a href="{{ url_for('files', run_id=run_id, name='preview_silent.mp4') }}" download>official silent preview (preview_silent.mp4, no audio track)</a>
+      &middot; <a href="{{ url_for('files', run_id=run_id, name='trip_description.md') }}" download>trip_description.md</a></p>
   {% endif %}
 
   {% if run.status in ("done", "failed", "producing") %}
@@ -27,10 +28,9 @@
     {% for stop in plan.stops %}
       <p><strong>Scene {{ loop.index }}: {{ stop.name }}</strong><br>
         <em>{{ stop.narration }}</em>
-        {% if run.status == "done" %}<br><audio controls src="{{ url_for('files', run_id=run_id, name='audio/stop_%d.mp3' % loop.index) }}"></audio>{% endif %}
       </p>
     {% endfor %}
-    {% if run.status == "done" %}<p><a href="{{ url_for('files', run_id=run_id, name='trip_description.md') }}">Download trip_description.md</a> &middot; <a href="/">Plan another trip</a></p>{% endif %}
+    {% if run.status == "done" %}<p><a href="/">Plan another trip</a></p>{% endif %}
   {% endif %}
 
   {% if steps %}

@@ -7,14 +7,14 @@ Run:  python web.py --mock      then open http://127.0.0.1:5000
 Pages:
   /                         type a trip
   /runs/<id>/review         HUMAN REVIEW: edit, approve, regenerate, or quit
-  /runs/<id>                progress while video + audio are made, then the results
+  /runs/<id>                progress while video + audio are made, then one combined video
 
 It calls the same orchestrator functions as the command line:
 plan_trip() before review, produce() after approval. Production runs in a
 background thread so the page can show progress.
 
 Safety: the server only listens on 127.0.0.1 (your own computer), only
-serves the final files by name, and refuses form posts from other websites.
+serves the three final files by name, and refuses form posts from other websites.
 """
 
 import argparse
@@ -148,14 +148,11 @@ def run_page(run_id):
 
 @app.get("/runs/<run_id>/files/<path:name>")
 def files(run_id, name):
-    """Serve only the final files and the per-stop mp3s, nothing else in the folder."""
+    """Serve only the final files, nothing else in the run folder."""
     run_dir = run_dir_for(run_id)
-    if name in SERVED_FILES:
-        return send_from_directory(run_dir, name)
-    stop_numbers = {f"audio/stop_{n}.mp3" for n in range(1, len(load_plan(run_id).stops) + 1)}
-    if name in stop_numbers:
-        return send_from_directory(run_dir / "audio", name.split("/")[1])
-    abort(404)
+    if name not in SERVED_FILES:
+        abort(404)
+    return send_from_directory(run_dir, name)
 
 
 # ---------- Helpers ----------

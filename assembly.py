@@ -5,7 +5,8 @@ This is plain Python + ffmpeg, not an agent: it makes no decisions.
 Input:  an approved TripPlan, plus clips/stop_N.mp4 and audio/stop_N.mp3
         in the run folder (made by the video and audio agents)
 Output: preview_silent.mp4          the official output: video only, NO audio track
-        preview_with_voiceover.mp4  demo version with the narration laid over it
+        preview_with_voiceover.mp4  the combined video: clips + voiceover + the
+                                    narration burned in as captions
         trip_description.md         the written trip description
 
 How a clip and its narration line up ("scene" = one stop):
@@ -27,6 +28,9 @@ from models import TripPlan
 
 WIDTH, HEIGHT, FPS = 1280, 720, 24
 
+# How captions look: white text with a dark outline, near the bottom edge.
+CAPTION_STYLE = "FontSize=20,Outline=2,Shadow=0,MarginV=28"
+
 
 class AssemblyError(Exception):
     """A problem the person running the program should see, in plain English."""
@@ -47,9 +51,13 @@ def assemble(plan: TripPlan, run_dir: Path) -> dict[str, Path]:
         ]
         _join_scenes(scenes, work / "scenes.txt", silent)
         narration = _make_narration_track(audios, scene_seconds, work / "narration.m4a")
-        # Copy the video as-is and add the narration: both are the same length.
+        (work / "captions.srt").write_text(captions_srt(plan, scene_seconds), encoding="utf-8")
+        # Burn the captions into the picture and add the narration track. Run
+        # inside `work` so the filter can use the short name "captions.srt".
         run_ffmpeg(["-i", str(silent), "-i", str(narration),
-                    "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "copy", str(voiceover)])
+                    "-vf", f"subtitles=captions.srt:force_style='{CAPTION_STYLE}'",
+                    "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                    "-c:a", "copy", "-movflags", "+faststart", str(voiceover)], cwd=work)
 
     description = config.description_path(run_dir)
     description.write_text(_description_markdown(plan), encoding="utf-8")
@@ -125,6 +133,30 @@ def _make_narration_track(audios: list[Path], scene_seconds: list[float], out_pa
     run_ffmpeg([*inputs, "-filter_complex", f"{padded}{joined}concat=n={len(audios)}:v=0:a=1[out]",
                 "-map", "[out]", "-c:a", "aac", str(out_path)])
     return out_path
+
+
+def captions_srt(plan: TripPlan, scene_seconds: list[float]) -> str:
+    """
+    Captions in SRT format: each stop's narration stays on screen for its whole scene.
+
+    Curly braces are removed because the caption renderer treats {...} as
+    formatting codes, and narration text should never change the styling.
+    """
+    blocks, start = [], 0.0
+    for number, (stop, length) in enumerate(zip(plan.stops, scene_seconds), start=1):
+        text = " ".join(stop.narration.replace("{", "").replace("}", "").split())
+        blocks.append(f"{number}\n{_srt_time(start)} --> {_srt_time(start + length)}\n{text}\n")
+        start += length
+    return "\n".join(blocks)
+
+
+def _srt_time(seconds: float) -> str:
+    """12.5 -> '00:00:12,500' (SRT uses a comma before the milliseconds)."""
+    millis = round(seconds * 1000)
+    hours, millis = divmod(millis, 3_600_000)
+    minutes, millis = divmod(millis, 60_000)
+    secs, millis = divmod(millis, 1000)
+    return f"{hours:02}:{minutes:02}:{secs:02},{millis:03}"
 
 
 def _description_markdown(plan: TripPlan) -> str:

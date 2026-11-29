@@ -1,7 +1,7 @@
 """
 Tests for assembly.py: joining clips and narration into the final files.
 
-These use real ffmpeg on cheap mock media (colored clips, beep audio),
+These use real ffmpeg on cheap mock media (colored clips, silent audio),
 so they're free and work offline.
 
 Run with:  pytest tests/test_assembly.py
@@ -13,7 +13,7 @@ import subprocess
 import pytest
 
 import config
-from assembly import AssemblyError, assemble
+from assembly import AssemblyError, assemble, captions_srt
 from mock_media import make_mock_audio, make_mock_clip, run_ffmpeg
 from models import Stop, TripPlan
 
@@ -101,3 +101,40 @@ def test_missing_clip_is_a_clear_error(tmp_path):
 
     with pytest.raises(AssemblyError, match="Stop 2 .*clip"):
         assemble(plan, tmp_path)
+
+
+def frame_bytes(path, at_seconds: float) -> bytes:
+    """One raw video frame, to compare what two videos show at the same moment."""
+    return subprocess.run(
+        ["ffmpeg", "-v", "error", "-ss", str(at_seconds), "-i", str(path), "-frames:v", "1",
+         "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+        capture_output=True, check=True,
+    ).stdout
+
+
+def white_pixels(frame: bytes) -> int:
+    """Count near-white pixels. Mock clips are plain colors; captions are white text."""
+    return sum(1 for i in range(0, len(frame), 3) if min(frame[i:i + 3]) > 230)
+
+
+def test_combined_video_shows_narration_captions_but_silent_preview_does_not(tmp_path):
+    plan = make_run(tmp_path, [SHORT, SHORT])
+
+    outputs = assemble(plan, tmp_path)
+
+    assert white_pixels(frame_bytes(outputs["voiceover"], 1)) > 500  # caption text is there
+    assert white_pixels(frame_bytes(outputs["silent"], 1)) == 0  # official preview stays clean
+
+
+def test_captions_follow_each_scene_and_drop_formatting_codes():
+    plan = TripPlan(trip_text="x", stops=[
+        Stop(name="A", narration="Welcome to {\\b1}Mobile."),
+        Stop(name="B", narration="Biloxi shines."),
+    ])
+
+    srt = captions_srt(plan, [5.0, 6.5])
+
+    assert srt == (
+        "1\n00:00:00,000 --> 00:00:05,000\nWelcome to \\b1Mobile.\n\n"
+        "2\n00:00:05,000 --> 00:00:11,500\nBiloxi shines.\n"
+    )
