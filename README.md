@@ -188,8 +188,9 @@ Open http://127.0.0.1:5050. (On macOS, port 5000 is taken by AirPlay Receiver.)
 | `/runs/<id>` | Progress while the video is made, then the video (the Cloudinary copy when there is one) and download links |
 | `/videos` | Every video made on this site |
 
-The server only listens on your own computer (127.0.0.1), only serves the final files
-by name, refuses form posts from other websites, and makes one video at a time.
+Run locally, the server only listens on your own computer (127.0.0.1). Online, every page
+needs the site password (see [Hosting](#hosting)). It only serves the final files by name,
+refuses form posts from other websites, and makes one video at a time.
 
 ### Command line
 ```bash
@@ -211,16 +212,31 @@ Every test runs in mock mode or against a fake server, so the tests are free and
 
 ## Hosting
 
-The app runs on your own computer for the demo. It isn't hosted online yet.
-Putting it on a serverless host like Vercel needs three changes first:
+The site runs on [Railway](https://railway.com) (Hobby plan), set up like Railway's
+[Flask template](https://github.com/railwayapp-templates/flask):
 
-1. **Run state off the local disk.** The plan, review state, and run status are now
-   files and memory on one machine; serverless requests can land on different machines.
-2. **Video production inside one request.** It runs in a background thread now, and
-   serverless functions stop when the response is sent.
-3. **ffmpeg in the deployment**, for example through a container image.
+| File | What it does |
+|---|---|
+| `railway.json` | Starts the site with `gunicorn web:app --workers 1 --threads 8`; restarts it up to 10 times if it crashes |
+| `railpack.json` | Installs ffmpeg on the server (assembly needs it) |
+| `.python-version` | Python version for Railway |
 
-A public site would also need a password, so strangers can't spend the API credits.
+**One worker on purpose:** the review state and the "one video at a time" lock live in
+memory. Two workers would each have their own copy. The 8 threads let pages load
+while a video is being made. Gunicorn listens on Railway's `PORT` by itself.
+
+### Deploy steps
+1. In Railway, create a project from this GitHub repo.
+2. Under **Variables**, add `OPENROUTER_API_KEY`, `ELEVENLABS_API_KEY`, `CLOUDINARY_URL`,
+   and `SITE_PASSWORD`. Railway reads these instead of `.env` (which is never committed).
+3. Under **Settings → Networking**, click **Generate Domain**.
+4. Optional: add a **Volume** mounted at `/app/output`. Without one, the gallery empties
+   on every redeploy (the Cloudinary copies stay).
+
+**The password:** online, the browser asks for a password on every page (any username,
+the password is `SITE_PASSWORD`), so strangers can't spend the API credits. If
+`SITE_PASSWORD` isn't set, every page answers "503" instead of running open. On your
+own computer (`python web.py`) no password is needed.
 
 ---
 
@@ -243,5 +259,5 @@ A public site would also need a password, so strangers can't spend the API credi
 - [x] Assembly, captions, loudness, Cloudinary upload
 - [x] `main.py`, orchestrator, web page with gallery
 - [x] Tests (all mock mode)
-- [ ] Online hosting (see [Hosting](#hosting))
+- [x] Online hosting on Railway (see [Hosting](#hosting))
 - [ ] Report + slides
