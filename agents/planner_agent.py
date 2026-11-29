@@ -1,20 +1,21 @@
 """
 planner_agent.py - turns the user's trip text into a list of stops.
 
-Provider: Anthropic Claude (real mode is not built yet).
+Provider: Google Gemini (free tier), through llm.ask_json().
 
 Input:  "Mobile, AL -> Biloxi, MS -> New Orleans, LA"
 Output: a TripPlan whose stops each have a name, attractions, and a
-        video_prompt for Veo. Narration and description are left empty for
-        the text agent.
-
-STATUS: piece 1 of the planner. Input checks and mock mode work.
-Real mode (calling Claude) raises NotImplementedError for now.
+        one-line scene idea in video_prompt. The scene director turns that
+        idea into the final shot prompt. Narration and description are left
+        empty for the text agent.
 
 The orchestrator only calls plan_route().
 """
 
+import json
+
 import config
+from llm import LLMError, ask_json
 from models import MAX_STOPS, Stop, TripPlan
 
 # ---------- Settings ----------
@@ -39,8 +40,7 @@ def plan_route(trip_text: str, feedback: str = "", previous_plan: TripPlan | Non
     Turn trip text into a TripPlan with stops filled in.
 
     feedback and previous_plan are only used when the human reviewer chooses
-    "regenerate". Mock mode uses feedback; previous_plan will be used by real
-    mode in a later piece.
+    "regenerate", so the new plan can fix what the reviewer didn't like.
 
     Raises PlannerError with a readable message if anything goes wrong.
     """
@@ -57,9 +57,84 @@ def plan_route(trip_text: str, feedback: str = "", previous_plan: TripPlan | Non
         _check_stop_count(plan)
         return plan
 
-    raise NotImplementedError(
-        "The real planner (calling Claude) isn't built yet. Run with --mock to use the mock planner."
-    )
+    plan = _gemini_plan(trip_text, feedback, previous_plan)
+    _check_stop_count(plan)
+    return plan
+
+
+# ---------- Real mode (Gemini) ----------
+
+# The exact shape we ask Gemini for, so we can read its answer reliably.
+PLAN_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "stops": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string"},
+                    "attractions": {"type": "array", "items": {"type": "string"}},
+                    "video_prompt": {"type": "string"},
+                },
+                "required": ["name", "attractions", "video_prompt"],
+            },
+        },
+    },
+    "required": ["stops"],
+}
+
+
+def _gemini_plan(trip_text: str, feedback: str, previous_plan: TripPlan | None) -> TripPlan:
+    """Ask Gemini for the stops, then check its answer before trusting it."""
+    try:
+        answer = ask_json(_planner_prompt(trip_text, feedback, previous_plan), PLAN_SCHEMA)
+    except LLMError as error:
+        raise PlannerError(str(error)) from error
+
+    try:
+        stops = [
+            Stop(
+                name=item["name"].strip(),
+                attractions=[a.strip() for a in item["attractions"] if a.strip()],
+                video_prompt=item["video_prompt"].strip(),
+            )
+            for item in answer["stops"]
+        ]
+    except (KeyError, TypeError, AttributeError) as error:
+        raise PlannerError("Gemini's plan was incomplete. Please try again.") from error
+    if any(not stop.name or not stop.video_prompt for stop in stops):
+        raise PlannerError("Gemini's plan was incomplete. Please try again.")
+    return TripPlan(trip_text=trip_text, stops=stops)
+
+
+def _planner_prompt(trip_text: str, feedback: str, previous_plan: TripPlan | None) -> str:
+    """Write the instructions for Gemini. Rules match what mock mode does."""
+    prompt = f"""You plan short drone-video previews of road trips.
+
+The traveler typed this trip (between the lines):
+---
+{trip_text}
+---
+
+Rules:
+- If the trip lists places separated by "->", use exactly those places, in that order, one stop each.
+- If it names a single destination, pick its {SINGLE_DESTINATION_SPOTS} most scenic spots as the stops.
+- Never more than {MAX_STOPS} stops.
+- For each stop give: the place name, 1 to 3 real attractions there, and video_prompt:
+  ONE short sentence saying what a drone camera should show (a landmark or view). No people's faces, no text.
+"""
+    if feedback and previous_plan is not None:
+        previous = json.dumps([{"name": s.name, "video_prompt": s.video_prompt} for s in previous_plan.stops])
+        prompt += f"""
+A reviewer rejected this earlier plan:
+{previous}
+Their feedback: {feedback}
+Make a new plan that fixes what they asked for.
+"""
+    elif feedback:
+        prompt += f"\nReviewer feedback to follow: {feedback}\n"
+    return prompt
 
 
 # ---------- Mock mode ----------
