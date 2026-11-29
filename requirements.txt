@@ -3,7 +3,7 @@
 
 anthropic==2.8.0   # Claude API (planner + text agents)
 pytest==9.2.0      # running the tests
+gradio_client==2.7.2  # free LTX-Video app (video agent)
 
 # Added later by the agent owners:
-# google-genai     (video agent - Dipesh)
 # elevenlabs       (audio agent - Ankit)

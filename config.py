@@ -67,26 +67,25 @@ PLANNER_MODEL = os.environ.get("PLANNER_MODEL", "claude-sonnet-5-5")
 # The text agent's model (decided when we build the text agent).
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-opus-5-5")
 
-# Video agent settings (Google Veo through Vertex AI).
-# WHY Vertex AI and not a Gemini API key: Vertex bills our Google Cloud
-# project, so it can use the free-trial credits. Vertex doesn't use an API
-# key at all; it logs in with Application Default Credentials, which you set
-# up once with:  gcloud auth application-default login
-# The variable names below are the same ones Google's own library reads.
-GOOGLE_CLOUD_PROJECT = os.environ.get("GOOGLE_CLOUD_PROJECT", "")  # your project ID; no safe default
-GOOGLE_CLOUD_LOCATION = os.environ.get("GOOGLE_CLOUD_LOCATION", "us-central1")  # the region Veo runs in
-# Veo 3.1 Lite at 720p is the cheapest option. Change these in .env if needed.
-VEO_MODEL = os.environ.get("VEO_MODEL", "veo-3.1-lite-generate-001")
-VEO_RESOLUTION = os.environ.get("VEO_RESOLUTION", "720p")
-# How long each Veo clip is, in seconds. Veo only accepts a few fixed lengths;
-# Dipesh: check which ones Veo 3.1 Lite allows and update this default if needed.
-VEO_CLIP_SECONDS = int(os.environ.get("VEO_CLIP_SECONDS", "8"))
+# Video agent settings (free LTX-Video model on a public Hugging Face app).
+# WHY not Google Veo: Veo needs a billing account (the Google Cloud free
+# trial no longer pays for it for new accounts), and a Gemini API key can't
+# call Veo at all. This public app is free and needs no key. If it runs out
+# of its small free daily limit, put a free Hugging Face token in .env as
+# HF_TOKEN for a bigger one.
+VIDEO_SPACE = os.environ.get("VIDEO_SPACE", "Lightricks/ltx-video-distilled")
+# 704x512 is what the free app makes reliably; assembly scales it to 1280x720.
+VIDEO_WIDTH = 704
+VIDEO_HEIGHT = 512
+# How long each clip is. 3 stops x 5 seconds = a 15-second demo.
+VIDEO_CLIP_SECONDS = int(os.environ.get("VIDEO_CLIP_SECONDS", "5"))
+# Give up on one clip after this long (the free app sometimes has a queue).
+VIDEO_TIMEOUT_SECONDS = 300
 
-# Narration length cap (team decision): about 20 words is roughly 8 seconds of
-# speech, which matches one 8-second clip. The text agent tells Claude to stay
-# under this. If a narration still runs longer than its clip, assembly slows or
-# freezes the clip to fit, so nothing gets cut off.
-NARRATION_MAX_WORDS = 20
+# Narration length cap: people speak about 2.5 words per second, so a
+# 5-second clip fits about 12 words. If a narration still runs longer than
+# its clip, assembly holds the last frame so nothing gets cut off.
+NARRATION_MAX_WORDS = int(VIDEO_CLIP_SECONDS * 2.5)
 
 
 def get_api_key(name: str) -> str:
@@ -105,21 +104,6 @@ def get_api_key(name: str) -> str:
         )
     return value
 
-
-def get_google_project() -> str:
-    """
-    Return the Google Cloud project ID for the video agent.
-
-    Same idea as get_api_key(): fail early with a clear fix-it message.
-    It's a separate function because Vertex needs a project ID, not a key.
-    """
-    if not GOOGLE_CLOUD_PROJECT.strip():
-        raise RuntimeError(
-            "GOOGLE_CLOUD_PROJECT is not set. Put your Google Cloud project ID in .env, "
-            "run `gcloud auth application-default login` once, "
-            "or run with --mock to skip real API calls."
-        )
-    return GOOGLE_CLOUD_PROJECT.strip()
 
 
 # ---------- 3. One folder per run ----------

@@ -221,3 +221,6 @@ __marimo__/
 # Private files - never push to GitHub
 .env
 output/
+
+# Scratch output for manual tests (never committed)
+temp/
