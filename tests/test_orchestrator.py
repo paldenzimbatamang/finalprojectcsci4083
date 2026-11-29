@@ -17,6 +17,7 @@ import config
 import main
 import orchestrator
 from agents.video_agent import VideoAgentError
+from cloud_upload import CloudUploadError
 
 TRIP = "Mobile, AL -> Biloxi, MS -> New Orleans, LA"
 
@@ -53,8 +54,9 @@ def test_approved_trip_makes_all_final_files_and_logs_every_step(mock_run):
     assert audio_streams(result.outputs["voiceover"]) == 1
     assert "Biloxi, MS" in result.outputs["description"].read_text(encoding="utf-8")
     steps = [(row["step"], row["result"]) for row in log_rows(result.run_dir)]
-    assert steps == [("planner", "ok"), ("director", "ok"), ("text", "ok"), ("review", "approve"),
-                     ("video", "ok"), ("audio", "ok"), ("assembly", "ok")]
+    assert steps[:4] == [("planner", "ok"), ("director", "ok"), ("text", "ok"), ("review", "approve")]
+    assert sorted(steps[4:6]) == [("audio", "ok"), ("video", "ok")]  # run at the same time, either may log first
+    assert steps[6] == ("assembly", "ok")
 
 
 def test_regenerate_sends_feedback_back_through_the_agents(mock_run):
@@ -83,9 +85,11 @@ def test_failed_step_is_logged_with_its_error(mock_run, monkeypatch):
         orchestrator.run(TRIP, ask=answers("a"))
 
     run_dir = next((config.OUTPUT_DIR).iterdir())
-    last = log_rows(run_dir)[-1]
-    assert (last["step"], last["result"]) == ("video", "failed")
-    assert "the free video app is down" in last["error"]
+    rows = log_rows(run_dir)
+    video = next(row for row in rows if row["step"] == "video")
+    assert video["result"] == "failed"
+    assert "the free video app is down" in video["error"]
+    assert "assembly" not in [row["step"] for row in rows]  # stopped before assembly
 
 
 def test_main_mock_run_succeeds(mock_run, monkeypatch, capsys):
@@ -102,3 +106,28 @@ def test_main_shows_friendly_error_instead_of_traceback(mock_run, monkeypatch, c
 
     assert exit_code == 1
     assert "Please type a trip" in capsys.readouterr().out
+
+
+def test_finished_video_is_uploaded_and_its_link_returned(mock_run, monkeypatch):
+    sent = []
+    monkeypatch.setattr(orchestrator, "upload_video",
+                        lambda path, name: sent.append((path.name, name)) or "https://cloud/x.mp4")
+
+    result = orchestrator.run(TRIP, ask=answers("a"))
+
+    assert result.outputs["cloud_url"] == "https://cloud/x.mp4"
+    assert sent == [("preview_with_voiceover.mp4", result.run_dir.name)]
+    assert log_rows(result.run_dir)[-1]["step"] == "upload"
+
+
+def test_failed_upload_keeps_the_local_video(mock_run, monkeypatch):
+    def broken_upload(path, name):
+        raise CloudUploadError("Cloudinary refused the upload")
+
+    monkeypatch.setattr(orchestrator, "upload_video", broken_upload)
+
+    result = orchestrator.run(TRIP, ask=answers("a"))
+
+    assert result.outputs["voiceover"].is_file()
+    assert "cloud_url" not in result.outputs
+    assert log_rows(result.run_dir)[-1]["result"] == "failed"

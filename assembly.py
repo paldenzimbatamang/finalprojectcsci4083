@@ -27,6 +27,7 @@ from mock_media import run_ffmpeg
 from models import TripPlan
 
 WIDTH, HEIGHT, FPS = 1280, 720, 24
+VOICE_LOUDNESS_LUFS = -16  # usual loudness for online video
 
 # How captions look: white text with a dark outline, near the bottom edge.
 CAPTION_STYLE = "FontSize=20,Outline=2,Shadow=0,MarginV=28"
@@ -130,7 +131,11 @@ def _make_narration_track(audios: list[Path], scene_seconds: list[float], out_pa
         for n, length in enumerate(scene_seconds)
     )
     joined = "".join(f"[a{n}]" for n in range(len(audios)))
-    run_ffmpeg([*inputs, "-filter_complex", f"{padded}{joined}concat=n={len(audios)}:v=0:a=1[out]",
+    # WHY loudnorm: ElevenLabs voices come out at about -23 LUFS (TV level), which
+    # sounds too quiet on laptop speakers. -16 LUFS is the usual level for online video.
+    run_ffmpeg([*inputs, "-filter_complex",
+                f"{padded}{joined}concat=n={len(audios)}:v=0:a=1,"
+                f"loudnorm=I={VOICE_LOUDNESS_LUFS}:TP=-1.5:LRA=11,aresample=44100[out]",
                 "-map", "[out]", "-c:a", "aac", str(out_path)])
     return out_path
 

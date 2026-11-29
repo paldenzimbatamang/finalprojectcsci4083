@@ -13,6 +13,7 @@ the orchestrator hands the TripPlan from one to the next.
       -> video     (one silent clip per scene)    \
       -> audio     (one mp3 per scene)             |  produce()
       -> assembly  (final previews + description) /
+      -> upload    (the video to Cloudinary, if CLOUDINARY_URL is set)
 
 plan_trip() and produce() are separate so a web page can show its own
 review screen between them; run() is the command-line version with the
@@ -22,7 +23,9 @@ Every step is timed and written to run_log.csv (step, seconds, result, error).
 """
 
 import csv
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -33,10 +36,12 @@ from agents.planner_agent import plan_route
 from agents.text_agent import write_text
 from agents.video_agent import make_clips
 from assembly import assemble
+from cloud_upload import CloudUploadError, upload_video
 from human_review import review_plan
 from models import TripPlan
 
 LOG_COLUMNS = ["step", "seconds", "result", "error"]
+LOG_LOCK = threading.Lock()
 
 
 @dataclass
@@ -45,7 +50,7 @@ class RunResult:
 
     run_dir: Path
     plan: TripPlan
-    outputs: dict[str, Path] = field(default_factory=dict)
+    outputs: dict[str, Path | str] = field(default_factory=dict)  # "cloud_url" is a link, not a Path
 
 
 # ---------- The two halves of the pipeline ----------
@@ -58,13 +63,35 @@ def plan_trip(trip_text: str, run_dir: Path, feedback: str = "",
     return _step(run_dir, "text", write_text, plan)
 
 
-def produce(plan: TripPlan, run_dir: Path) -> dict[str, Path]:
-    """Video -> audio -> assembly, for an APPROVED plan. Returns the final files."""
-    # ponytail: video and audio run one after the other; run them in parallel
-    # threads if the wait ever matters (they don't depend on each other).
-    _step(run_dir, "video", make_clips, plan, run_dir)
-    _step(run_dir, "audio", make_voiceovers, plan, run_dir)
-    return _step(run_dir, "assembly", assemble, plan, run_dir)
+def produce(plan: TripPlan, run_dir: Path) -> dict[str, Path | str]:
+    """Video + audio (at the same time) -> assembly -> upload, for an APPROVED plan. Returns the final files."""
+    # WHY in parallel: they don't depend on each other, and the voiceover is
+    # ready long before the clips, so it adds no wait.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        video = pool.submit(_step, run_dir, "video", make_clips, plan, run_dir)
+        audio = pool.submit(_step, run_dir, "audio", make_voiceovers, plan, run_dir)
+        video.result()  # re-raises the step's error, if any
+        audio.result()
+    outputs = _step(run_dir, "assembly", assemble, plan, run_dir)
+    return {**outputs, **_upload(outputs["voiceover"], run_dir)}
+
+
+def _upload(video: Path, run_dir: Path) -> dict[str, str]:
+    """
+    Post the video to Cloudinary: {"cloud_url": link}, or {} if skipped or failed.
+
+    WHY a failed upload doesn't stop the run: the video is already made and
+    saved locally; only the shareable link is missing. run_log.csv has the error.
+    """
+    try:
+        url = _step(run_dir, "upload", upload_video, video, run_dir.name)
+    except CloudUploadError as error:
+        print(f"[upload] Skipped: {error}")
+        return {}
+    if not url:
+        return {}
+    config.cloud_url_path(run_dir).write_text(url, encoding="utf-8")
+    return {"cloud_url": url}
 
 
 # ---------- The command-line run ----------
@@ -110,8 +137,8 @@ def _step(run_dir: Path, name: str, function, *args):
 def _log(run_dir: Path, step: str, seconds: float, result: str, error: str = "") -> None:
     """Add one row to run_log.csv, writing the header the first time."""
     path = config.run_log_path(run_dir)
-    is_new = not path.exists()
-    with path.open("a", newline="", encoding="utf-8") as file:
+    with LOG_LOCK, path.open("a", newline="", encoding="utf-8") as file:  # video + audio log from 2 threads
+        is_new = file.tell() == 0
         writer = csv.writer(file)
         if is_new:
             writer.writerow(LOG_COLUMNS)
