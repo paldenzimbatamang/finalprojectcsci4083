@@ -94,12 +94,37 @@ Any model can be swapped in `.env` without touching code.
 
 ## Team
 
-| Person | Builds |
-|---|---|
-| Palden | `config.py`, `models.py`, orchestrator, human review, assembly, mock media, `main.py`, shared tests, planner agent, text agent, repo |
-| Dipesh | The entire video agent, `agents/video_agent.py`, from scratch: mock mode, the loop over stops, the Veo call, file handling, and its tests |
-| Ankit | The entire audio agent, `agents/audio_agent.py`, from scratch: mock mode, the loop over stops, the ElevenLabs call, file handling, and its tests |
-| Everyone | Report and slides (Google Docs; final PDFs go in `docs/`) |
+Who built what, from the git history.
+
+**Dipesh**
+- Video agent (`agents/video_agent.py`): mock mode, the free LTX-Video app, then ByteDance
+  Seedance through OpenRouter with every clip made at the same time, and its tests
+- Scene director agent (`agents/director_agent.py`) and the shared "ask a model for JSON"
+  helper (`llm.py`)
+- Moved the planner and text agents to their own cheap OpenRouter models (DeepSeek, Qwen),
+  so every agent uses a different provider
+- Orchestrator (`orchestrator.py`) and the command line (`main.py`), with video and audio
+  running at the same time
+- Assembly (`assembly.py`): the silent preview, the voiceover video with captions, voice
+  leveled to -16 LUFS, and the trip description
+- Web app (`web.py`, `templates/`): trip form, review page, progress page, video gallery
+- Cloudinary upload (`cloud_upload.py`)
+- Railway hosting: gunicorn, ffmpeg, the site password, and the sample videos
+- Moved the ElevenLabs key out of the code into `.env`
+- Tests for all of the above, and this README
+
+**Palden**
+- Repo and project setup: `config.py`, `models.py`, `mock_media.py`, the first agent stubs
+- Planner agent, first version: structured output, retries, input checks, mock mode, tests
+- Text agent mock mode
+- Human review (`human_review.py`)
+- Claude mode for the planner and text agents (on `main`)
+
+**Anjit**
+- Audio agent (`agents/audio_agent.py`): ElevenLabs voiceover, one mp3 per stop
+- Audio reliability, failure tests, and offline and live checks (pull request #1)
+
+**Everyone:** report and slides (Google Docs; final PDFs go in `docs/`)
 
 ---
 
