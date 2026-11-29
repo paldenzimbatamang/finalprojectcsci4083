@@ -125,6 +125,7 @@ agents/
   audio_agent.py      ElevenLabs: one mp3 per stop
 tests/                pytest tests, all run in mock mode (free, offline)
 output/               one folder per run (not committed)
+demo_runs/            3 sample videos made with the real agents, copied into output/ at startup
 ```
 
 ---
@@ -232,6 +233,9 @@ while a video is being made. Gunicorn listens on Railway's `PORT` by itself.
 3. Under **Settings → Networking**, click **Generate Domain**.
 4. Optional: add a **Volume** mounted at `/app/output`. Without one, the gallery empties
    on every redeploy (the Cloudinary copies stay).
+
+**Sample videos:** at startup the site copies the 3 runs in `demo_runs/` into `output/`
+(unless they're already there), so even a fresh deploy has videos in its gallery.
 
 **The password:** online, the browser asks for a password on every page (any username,
 the password is `SITE_PASSWORD`), so strangers can't spend the API credits. If

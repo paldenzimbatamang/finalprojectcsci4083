@@ -186,3 +186,18 @@ def test_site_password_is_required_when_set(client, monkeypatch):
     assert client.post("/plan", data={"trip": TRIP}, headers=login("wrong")).status_code == 401
     assert web.RUNS == {}
     assert client.get("/", headers=login("tahoe-2026")).status_code == 200
+
+
+def test_demo_runs_are_copied_into_the_gallery_once(client, monkeypatch, tmp_path):
+    demo = tmp_path / "demo_runs" / "2026-01-02_030405"
+    demo.mkdir(parents=True)
+    (demo / "plan.json").write_text("demo plan")
+    monkeypatch.setattr(web, "DEMO_RUNS_DIR", demo.parent)
+    kept = config.OUTPUT_DIR / "2026-01-02_030405"
+
+    web.copy_demo_runs()
+    assert (kept / "plan.json").read_text() == "demo plan"
+
+    (kept / "plan.json").write_text("changed on the server")
+    web.copy_demo_runs()  # a later restart leaves runs already in output/ alone
+    assert (kept / "plan.json").read_text() == "changed on the server"

@@ -24,6 +24,7 @@ import argparse
 import hmac
 import os
 import re
+import shutil
 import sys
 import threading
 from dataclasses import replace
@@ -54,6 +55,31 @@ SERVED_FILES = {"preview_silent.mp4", "preview_with_voiceover.mp4", "trip_descri
 
 RUN_ID = re.compile(r"\d{4}-\d{2}-\d{2}_\d{6}")  # folder names made by config.new_run_dir()
 HOME_GALLERY_SIZE = 6  # the home page shows the newest few; /videos shows all
+
+# Sample videos made with the real agents, committed so a fresh server (a new
+# Railway deploy) has something in its gallery before anyone makes a video.
+DEMO_RUNS_DIR = config.PROJECT_ROOT / "demo_runs"
+
+
+def copy_demo_runs() -> None:
+    """
+    Copy each run folder in demo_runs/ into output/, unless output/ already
+    has it (so a restart never overwrites anything). Works with a Railway
+    volume on output/ too: the first start copies them onto the volume.
+    """
+    if not DEMO_RUNS_DIR.is_dir():
+        return
+    for demo in sorted(DEMO_RUNS_DIR.iterdir()):
+        target = config.OUTPUT_DIR / demo.name
+        if not RUN_ID.fullmatch(demo.name) or target.exists():
+            continue
+        try:
+            shutil.copytree(demo, target)
+        except OSError as error:  # the site still works without the samples
+            print(f"[web] Couldn't copy the demo run {demo.name} into output/: {error}")
+
+
+copy_demo_runs()
 
 
 # ---------- Safety checks ----------
