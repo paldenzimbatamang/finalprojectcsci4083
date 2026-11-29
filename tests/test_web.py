@@ -1,0 +1,121 @@
+"""
+Tests for web.py, the browser version of the pipeline.
+
+Uses Flask's test client in mock mode: no browser, no API calls, free.
+Production runs in the same thread during tests, so results are ready
+as soon as the request returns.
+
+Run with:  pytest tests/test_web.py
+"""
+
+import pytest
+
+import config
+import web
+
+TRIP = "Mobile, AL -> Biloxi, MS"
+
+
+@pytest.fixture
+def client(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "MOCK_MODE", True)
+    monkeypatch.setattr(config, "OUTPUT_DIR", tmp_path / "output")
+    monkeypatch.setattr(web, "RUNS", {})
+    web.app.config["TESTING"] = True
+    return web.app.test_client()
+
+
+def start_trip(client, trip=TRIP) -> str:
+    """Submit the trip form and return the review page URL."""
+    response = client.post("/plan", data={"trip": trip})
+    assert response.status_code == 302
+    return response.headers["Location"]
+
+
+def review_form(client, review_url, **changes) -> dict:
+    """Read the review page's current values and apply changes, like a person editing."""
+    run_id = review_url.split("/")[2]
+    plan = web.load_plan(run_id)
+    form = {"description": plan.description}
+    for n, stop in enumerate(plan.stops, start=1):
+        form[f"stop{n}_name"] = stop.name
+        form[f"stop{n}_attractions"] = ", ".join(stop.attractions)
+        form[f"stop{n}_video_prompt"] = stop.video_prompt
+        form[f"stop{n}_narration"] = stop.narration
+    form.update(changes)
+    return form
+
+
+def test_home_page_shows_trip_form_and_mock_banner(client):
+    page = client.get("/").get_data(as_text=True)
+
+    assert '<form method="post" action="/plan"' in page
+    assert "Mock mode" in page
+
+
+def test_empty_trip_shows_error_and_makes_no_run(client):
+    page = client.post("/plan", data={"trip": "  "}).get_data(as_text=True)
+
+    assert "Please type a trip" in page
+    assert web.RUNS == {}
+
+
+def test_full_flow_plan_review_approve_and_watch_results(client):
+    review_url = start_trip(client)
+    review_page = client.get(review_url).get_data(as_text=True)
+    assert "Biloxi, MS" in review_page
+
+    form = review_form(client, review_url, stop2_narration="Hello from the Biloxi lighthouse.")
+    response = client.post(review_url, data={**form, "action": "approve"})
+    run_url = response.headers["Location"]
+
+    run_page = client.get(run_url).get_data(as_text=True)
+    assert "<video" in run_page and "preview_silent.mp4" in run_page
+    assert "Hello from the Biloxi lighthouse." in run_page  # the reviewer's edit was used
+    video = client.get(f"{run_url}/files/preview_silent.mp4")
+    assert video.status_code == 200 and video.mimetype == "video/mp4"
+
+
+def test_regenerate_uses_reviewer_feedback(client):
+    review_url = start_trip(client)
+
+    client.post(review_url, data={**review_form(client, review_url), "action": "regenerate",
+                                  "feedback": "more sunsets"})
+
+    page = client.get(review_url).get_data(as_text=True)
+    assert "more sunsets" in page
+
+
+def test_approve_with_missing_narration_shows_problem_and_makes_nothing(client):
+    review_url = start_trip(client)
+
+    page = client.post(review_url, data={**review_form(client, review_url, stop1_narration=" "),
+                                         "action": "approve"}).get_data(as_text=True)
+
+    assert "has no narration" in page
+    run_id = review_url.split("/")[2]
+    assert not any((config.OUTPUT_DIR / run_id / "clips").iterdir())
+
+
+def test_quit_stops_the_run(client):
+    review_url = start_trip(client)
+
+    response = client.post(review_url, data={**review_form(client, review_url), "action": "quit"})
+
+    assert "Stopped at review" in client.get(response.headers["Location"]).get_data(as_text=True)
+
+
+def test_unknown_run_and_unlisted_files_are_not_served(client):
+    review_url = start_trip(client)
+    run_url = review_url.rsplit("/", 1)[0]
+
+    assert client.get("/runs/not-a-run/review").status_code == 404
+    assert client.get(f"{run_url}/files/plan.json").status_code == 404
+    assert client.get(f"{run_url}/files/..%2F..%2F.env").status_code == 404
+
+
+def test_post_from_another_website_is_refused(client):
+    response = client.post("/plan", data={"trip": TRIP}, headers={"Origin": "https://evil.example"})
+
+    assert response.status_code == 403
+    assert web.RUNS == {}

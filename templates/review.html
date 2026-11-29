@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Review: {{ plan.trip_text }}{% endblock %}
+{% block body %}
+  <h2>Review the plan before anything is filmed</h2>
+  <p class="muted">Trip: <strong>{{ plan.trip_text }}</strong>. Edit anything below, then approve, ask for a new plan, or quit.</p>
+  {% if problems %}
+    <div class="error">Can't continue yet:
+      <ul>{% for problem in problems %}<li>{{ problem }}</li>{% endfor %}</ul>
+    </div>
+  {% endif %}
+
+  <form method="post">
+    <label for="description">Trip description</label>
+    <textarea id="description" name="description" rows="3">{{ plan.description }}</textarea>
+
+    {% for stop in plan.stops %}{% set n = loop.index %}
+    <fieldset>
+      <legend>Scene {{ n }}</legend>
+      <label for="stop{{ n }}_name">Place</label>
+      <input type="text" id="stop{{ n }}_name" name="stop{{ n }}_name" value="{{ stop.name }}">
+      <label for="stop{{ n }}_attractions">Attractions <span class="muted">(comma-separated)</span></label>
+      <input type="text" id="stop{{ n }}_attractions" name="stop{{ n }}_attractions" value="{{ stop.attractions | join(', ') }}">
+      <label for="stop{{ n }}_video_prompt">Shot (scene director's video prompt)</label>
+      <textarea id="stop{{ n }}_video_prompt" name="stop{{ n }}_video_prompt" rows="3">{{ stop.video_prompt }}</textarea>
+      <label for="stop{{ n }}_narration">Narration</label>
+      <textarea id="stop{{ n }}_narration" name="stop{{ n }}_narration" rows="2">{{ stop.narration }}</textarea>
+    </fieldset>
+    {% endfor %}
+
+    <div class="row">
+      <button class="primary" type="submit" name="action" value="approve">Approve and make the video</button>
+      <button type="submit" name="action" value="quit" formnovalidate>Quit</button>
+    </div>
+    <div class="row">
+      <div class="grow">
+        <label for="feedback">Not right? Tell the agents what to change</label>
+        <input type="text" id="feedback" name="feedback" placeholder="e.g. show sunset shots" maxlength="1000">
+      </div>
+      <button type="submit" name="action" value="regenerate">Regenerate plan</button>
+    </div>
+  </form>
+{% endblock %}
