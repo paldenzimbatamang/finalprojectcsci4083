@@ -5,7 +5,8 @@ Run:  python web.py --mock      then open http://127.0.0.1:5000
       python web.py             real mode (uses the keys in .env)
 
 Pages:
-  /                         type a trip
+  /                         type a trip, and see the latest videos made here
+  /videos                   every video made here
   /runs/<id>/review         HUMAN REVIEW: edit, approve, regenerate, or quit
   /runs/<id>                a progress bar while video + audio are made, then the video
 
@@ -18,9 +19,11 @@ serves the three final files by name, and refuses form posts from other websites
 """
 
 import argparse
+import re
 import sys
 import threading
 from dataclasses import replace
+from datetime import datetime
 from urllib.parse import urlparse
 
 from flask import Flask, abort, redirect, render_template, request, send_from_directory, url_for
@@ -45,6 +48,9 @@ PRODUCTION_LOCK = threading.Lock()
 
 SERVED_FILES = {"preview_silent.mp4", "preview_with_voiceover.mp4", "trip_description.md"}
 
+RUN_ID = re.compile(r"\d{4}-\d{2}-\d{2}_\d{6}")  # folder names made by config.new_run_dir()
+HOME_GALLERY_SIZE = 6  # the home page shows the newest few; /videos shows all
+
 
 # ---------- Safety checks ----------
 
@@ -61,10 +67,75 @@ def refuse_other_websites():
 
 
 def run_dir_for(run_id: str):
-    """The run's folder, or 404 if this server didn't create that run."""
-    if run_id not in RUNS:
+    """
+    The run's folder, or 404. Runs from before a server restart count too, as
+    long as the name looks like a run folder (so "../" can never get in) and
+    its plan is on disk.
+    """
+    run_dir = config.OUTPUT_DIR / run_id
+    if run_id not in RUNS and not (RUN_ID.fullmatch(run_id) and config.plan_path(run_dir).is_file()):
         abort(404)
-    return config.OUTPUT_DIR / run_id
+    return run_dir
+
+
+def run_state(run_id: str) -> dict:
+    """This server's record of the run, or one rebuilt from its folder after a restart."""
+    run_dir = run_dir_for(run_id)
+    if run_id in RUNS:
+        return RUNS[run_id]
+    is_done = config.voiceover_preview_path(run_dir).is_file()
+    return {"trip": "", "status": "done" if is_done else "quit", "error": ""}
+
+
+def cloud_url(run_dir) -> str | None:
+    """The video's Cloudinary link, if it was uploaded."""
+    path = config.cloud_url_path(run_dir)
+    return path.read_text(encoding="utf-8").strip() if path.is_file() else None
+
+
+def rendered_videos() -> list[dict]:
+    """
+    Every finished video in output/, newest first (run folder names sort by time).
+
+    ponytail: reads each plan.json on every page load; fine for a class demo's
+    few dozen runs. Keep an index file if it ever gets slow.
+    """
+    if not config.OUTPUT_DIR.is_dir():
+        return []
+    videos = []
+    for run_dir in sorted(config.OUTPUT_DIR.iterdir(), reverse=True):
+        run_id = run_dir.name
+        is_making = RUNS.get(run_id, {}).get("status") == "producing"  # file may be half-written
+        if is_making or not RUN_ID.fullmatch(run_id) or not config.voiceover_preview_path(run_dir).is_file():
+            continue
+        try:
+            plan = TripPlan.load(config.plan_path(run_dir))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print(f"[web] Skipping {run_id} in the gallery: its plan.json can't be read ({error})")
+            continue
+        link = cloud_url(run_dir)
+        videos.append({
+            "run_id": run_id,
+            "trip": plan.trip_text,
+            "stops": len(plan.stops),
+            "made": _short_date(run_id),
+            "src": link or url_for("files", run_id=run_id, name="preview_with_voiceover.mp4"),
+            # Cloudinary makes a still frame when you ask for the .jpg of a video.
+            "poster": link.rsplit(".", 1)[0] + ".jpg" if link else None,
+        })
+    return videos
+
+
+def _short_date(run_id: str) -> str:
+    """2026-11-28_194743 -> "Nov 28" (works on every OS, unlike strftime's %-d)."""
+    made = datetime.strptime(run_id, "%Y-%m-%d_%H%M%S")
+    return f"{made:%b} {made.day}"
+
+
+def home_page(**extra):
+    videos = rendered_videos()
+    return render_template("index.html", mock=config.MOCK_MODE, videos=videos[:HOME_GALLERY_SIZE],
+                           has_more=len(videos) > HOME_GALLERY_SIZE, **extra)
 
 
 def load_plan(run_id: str) -> TripPlan:
@@ -75,7 +146,12 @@ def load_plan(run_id: str) -> TripPlan:
 
 @app.get("/")
 def home():
-    return render_template("index.html", mock=config.MOCK_MODE)
+    return home_page()
+
+
+@app.get("/videos")
+def videos():
+    return render_template("videos.html", mock=config.MOCK_MODE, videos=rendered_videos())
 
 
 @app.post("/plan")
@@ -85,10 +161,9 @@ def plan():
         run_dir = config.new_run_dir()
         trip_plan = orchestrator.plan_trip(trip, run_dir)
     except FileExistsError:
-        return render_template("index.html", mock=config.MOCK_MODE, trip=trip,
-                               error="Two trips started in the same second. Please try again.")
+        return home_page(trip=trip, error="Two trips started in the same second. Please try again.")
     except FRIENDLY_ERRORS as error:
-        return render_template("index.html", mock=config.MOCK_MODE, trip=trip, error=str(error))
+        return home_page(trip=trip, error=str(error))
 
     trip_plan.save(config.plan_path(run_dir))
     RUNS[run_dir.name] = {"trip": trip, "status": "review", "error": ""}
@@ -98,7 +173,7 @@ def plan():
 @app.route("/runs/<run_id>/review", methods=["GET", "POST"])
 def review(run_id):
     run_dir = run_dir_for(run_id)
-    if RUNS[run_id]["status"] != "review":
+    if run_state(run_id)["status"] != "review":
         return redirect(url_for("run_page", run_id=run_id))
     trip_plan = load_plan(run_id)
     if request.method == "GET":
@@ -141,8 +216,8 @@ def review(run_id):
 @app.get("/runs/<run_id>")
 def run_page(run_id):
     plan = load_plan(run_id)  # also gives 404 for unknown runs
-    return render_template("run.html", run_id=run_id, run=RUNS[run_id], plan=plan,
-                           mock=config.MOCK_MODE)
+    return render_template("run.html", run_id=run_id, run=run_state(run_id), plan=plan,
+                           cloud_url=cloud_url(config.OUTPUT_DIR / run_id), mock=config.MOCK_MODE)
 
 
 @app.get("/runs/<run_id>/files/<path:name>")

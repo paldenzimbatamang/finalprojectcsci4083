@@ -11,6 +11,7 @@ Run with:  pytest tests/test_web.py
 import pytest
 
 import config
+import orchestrator
 import web
 
 TRIP = "Mobile, AL -> Biloxi, MS"
@@ -75,6 +76,41 @@ def test_full_flow_plan_review_approve_and_watch_results(client):
     assert web.load_plan(run_id).stops[1].narration == "Hello from the Biloxi lighthouse."  # edit was used
     video = client.get(f"{run_url}/files/preview_silent.mp4")
     assert video.status_code == 200 and video.mimetype == "video/mp4"
+
+
+def make_video(client, trip=TRIP) -> str:
+    """Plan, approve, and wait for the video. Returns the run page URL."""
+    review_url = start_trip(client, trip)
+    response = client.post(review_url, data={**review_form(client, review_url), "action": "approve"})
+    return response.headers["Location"]
+
+
+def test_run_page_plays_the_cloudinary_copy(client, monkeypatch):
+    monkeypatch.setattr(orchestrator, "upload_video", lambda path, name: "https://res.cloudinary.com/x.mp4")
+
+    run_page = client.get(make_video(client)).get_data(as_text=True)
+
+    assert 'src="https://res.cloudinary.com/x.mp4"' in run_page
+    assert 'href="https://res.cloudinary.com/x.mp4"' in run_page
+
+
+def test_home_and_videos_page_show_every_rendered_video(client):
+    assert "Videos you make will appear here" in client.get("/").get_data(as_text=True)
+    run_url = make_video(client)
+
+    for page in (client.get("/"), client.get("/videos")):
+        html = page.get_data(as_text=True)
+        assert f'href="{run_url}"' in html and "Biloxi" in html
+        assert "preview_with_voiceover.mp4" in html
+
+
+def test_rendered_videos_are_still_served_after_a_server_restart(client, monkeypatch):
+    run_url = make_video(client)
+    monkeypatch.setattr(web, "RUNS", {})  # a restarted server remembers nothing
+
+    assert "<video" in client.get(run_url).get_data(as_text=True)
+    assert client.get(f"{run_url}/files/preview_with_voiceover.mp4").status_code == 200
+    assert f'href="{run_url}"' in client.get("/videos").get_data(as_text=True)
 
 
 def test_regenerate_uses_reviewer_feedback(client):

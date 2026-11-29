@@ -11,12 +11,15 @@
     </div>
 
   {% elif run.status == "done" %}
-    <video controls playsinline src="{{ url_for('files', run_id=run_id, name='preview_with_voiceover.mp4') }}"></video>
+    {# Plays the Cloudinary copy when there is one, else the file on this computer. #}
+    <video controls playsinline src="{{ cloud_url or url_for('files', run_id=run_id, name='preview_with_voiceover.mp4') }}"></video>
     {% if plan.description %}<p class="description">{{ plan.description }}</p>{% endif %}
     <p class="links">
       <a href="{{ url_for('files', run_id=run_id, name='preview_with_voiceover.mp4') }}" download>Download video</a>
       <a href="{{ url_for('files', run_id=run_id, name='preview_silent.mp4') }}" download>Silent version</a>
       <a href="{{ url_for('files', run_id=run_id, name='trip_description.md') }}" download>Description</a>
+      {% if cloud_url %}<a href="{{ cloud_url }}" target="_blank" rel="noopener">Share link (Cloudinary)</a>{% endif %}
+      <a href="{{ url_for('videos') }}">All videos</a>
       <a href="/">New trip</a>
     </p>
 
