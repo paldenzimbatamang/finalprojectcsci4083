@@ -8,6 +8,8 @@ as soon as the request returns.
 Run with:  pytest tests/test_web.py
 """
 
+import base64
+
 import pytest
 
 import config
@@ -22,6 +24,8 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "MOCK_MODE", True)
     monkeypatch.setattr(config, "OUTPUT_DIR", tmp_path / "output")
     monkeypatch.setattr(web, "RUNS", {})
+    monkeypatch.delenv("SITE_PASSWORD", raising=False)  # your own .env may set them
+    monkeypatch.delenv("PORT", raising=False)
     web.app.config["TESTING"] = True
     return web.app.test_client()
 
@@ -156,3 +160,29 @@ def test_post_from_another_website_is_refused(client):
 
     assert response.status_code == 403
     assert web.RUNS == {}
+
+
+def login(password: str) -> dict:
+    """The header a browser sends after you type the password (any username works)."""
+    token = base64.b64encode(f"guest:{password}".encode()).decode()
+    return {"Authorization": f"Basic {token}"}
+
+
+def test_online_site_without_a_password_refuses_every_page(client, monkeypatch):
+    monkeypatch.setenv("PORT", "8080")  # Railway sets PORT, so the site is on the internet
+
+    assert client.get("/").status_code == 503
+    assert client.post("/plan", data={"trip": TRIP}).status_code == 503
+    assert web.RUNS == {}
+
+
+def test_site_password_is_required_when_set(client, monkeypatch):
+    monkeypatch.setenv("SITE_PASSWORD", "tahoe-2026")
+
+    no_password = client.get("/")
+    assert no_password.status_code == 401
+    assert no_password.headers["WWW-Authenticate"].startswith("Basic")
+    assert client.get("/", headers=login("wrong")).status_code == 401
+    assert client.post("/plan", data={"trip": TRIP}, headers=login("wrong")).status_code == 401
+    assert web.RUNS == {}
+    assert client.get("/", headers=login("tahoe-2026")).status_code == 200

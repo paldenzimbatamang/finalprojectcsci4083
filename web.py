@@ -14,11 +14,15 @@ It calls the same orchestrator functions as the command line:
 plan_trip() before review, produce() after approval. Production runs in a
 background thread so the page can show progress.
 
-Safety: the server only listens on 127.0.0.1 (your own computer), only
-serves the three final files by name, and refuses form posts from other websites.
+Safety: run locally, the server only listens on 127.0.0.1 (your own computer).
+Online (Railway sets PORT), every page needs SITE_PASSWORD, and with no password
+set every page is refused. It only serves the three final files by name, and
+refuses form posts from other websites.
 """
 
 import argparse
+import hmac
+import os
 import re
 import sys
 import threading
@@ -26,7 +30,7 @@ from dataclasses import replace
 from datetime import datetime
 from urllib.parse import urlparse
 
-from flask import Flask, abort, redirect, render_template, request, send_from_directory, url_for
+from flask import Flask, Response, abort, redirect, render_template, request, send_from_directory, url_for
 
 import config
 import orchestrator
@@ -53,6 +57,29 @@ HOME_GALLERY_SIZE = 6  # the home page shows the newest few; /videos shows all
 
 
 # ---------- Safety checks ----------
+
+@app.before_request
+def require_site_password():
+    """
+    Online, ask for SITE_PASSWORD on every page, so strangers can't spend the
+    OpenRouter and ElevenLabs credits. The browser shows its own login box;
+    any username works, only the password is checked.
+
+    Railway sets PORT, so PORT means "this site is on the internet". Online
+    with no password set, refuse every page instead of running open.
+    """
+    password = os.environ.get("SITE_PASSWORD", "")
+    if not password:
+        if os.environ.get("PORT"):
+            abort(503, "Set SITE_PASSWORD in Railway's Variables before putting this site online.")
+        return None  # your own computer: no password needed
+    given = (request.authorization.password if request.authorization else None) or ""
+    # compare_digest takes the same time for every wrong guess, so timing can't leak the password.
+    # ponytail: no lockout after wrong guesses, so use a long password; add rate limiting if the link goes public.
+    if not hmac.compare_digest(given.encode(), password.encode()):
+        return Response("Password needed.", 401, {"WWW-Authenticate": 'Basic realm="Travel preview"'})
+    return None
+
 
 @app.before_request
 def refuse_other_websites():
