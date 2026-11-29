@@ -4,6 +4,4 @@
 google-genai==3.6.1  # Gemini API (planner, scene director + text agents)
 pytest==9.2.0      # running the tests
 gradio_client==2.7.2  # free LTX-Video app (video agent)
-
-# Added later by the agent owners:
-# elevenlabs       (audio agent - Ankit)
+elevenlabs==2.39.0    # ElevenLabs voiceover (audio agent)
