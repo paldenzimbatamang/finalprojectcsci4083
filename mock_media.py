@@ -6,7 +6,7 @@ for Veo or ElevenLabs. But assembly still needs real .mp4 and .mp3 files to
 join together, so we make cheap placeholder ones with ffmpeg:
   - a clip is a plain colored screen (a different color per stop, so you can
     see the order of the stops in the final preview)
-  - an audio file is a simple beep tone
+  - an audio file is silence (the final video shows the narration as captions)
 
 These are real media files, just boring ones. Assembly treats them exactly
 like files from the real APIs.
@@ -23,17 +23,18 @@ STOP_COLORS = ["steelblue", "seagreen", "darkorange", "mediumpurple", "firebrick
 WORDS_PER_SECOND = 2.5
 
 
-def run_ffmpeg(args: list[str]) -> None:
+def run_ffmpeg(args: list[str], cwd: Path | None = None) -> None:
     """
     Run ffmpeg with the given arguments and raise a clear error if it fails.
 
     WHY a helper: every ffmpeg call needs the same error handling, and the
     raw errors ("FileNotFoundError: 'ffmpeg'") confuse beginners.
+    cwd: the folder to run in, so filters can use short file names.
     """
     # -y = overwrite without asking; -loglevel error = only print real problems.
     command = ["ffmpeg", "-y", "-loglevel", "error", *args]
     try:
-        subprocess.run(command, check=True, capture_output=True, text=True)
+        subprocess.run(command, check=True, capture_output=True, text=True, cwd=cwd)
     except FileNotFoundError:
         raise RuntimeError(
             "ffmpeg is not installed. Install it (macOS: brew install ffmpeg) and try again."
@@ -62,14 +63,15 @@ def mock_audio_seconds(text: str) -> float:
 
 def make_mock_audio(out_path: Path, text: str) -> None:
     """
-    Make a beep mp3 about as long as `text` would take to say.
+    Make a silent mp3 about as long as `text` would take to say.
 
-    WHY match the length: a long narration gives a long beep, so mock mode
+    WHY silence: a beep sounds like noise. The words still show up as captions.
+    WHY match the length: a long narration gives a long mp3, so mock mode
     also tests assembly's "slow down or freeze the clip to fit" logic.
     """
     seconds = mock_audio_seconds(text)
     run_ffmpeg([
-        "-f", "lavfi", "-i", f"sine=frequency=440:duration={seconds}",
+        "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", str(seconds),
         "-c:a", "libmp3lame", "-q:a", "6",
         str(out_path),
     ])

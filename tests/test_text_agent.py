@@ -1,108 +1,122 @@
 """
-Tests for agents/text_agent.py.
+Tests for agents/text_agent.py: mock mode and real mode.
 
-None of these call the real Claude API, so they're free and work offline.
-Real mode is tested with a fake Claude client that returns answers we choose.
+None of these call the real model API (real-mode tests use a fake),
+so they're free and work offline.
 
 Run with:  pytest tests/test_text_agent.py
 """
-
-import json
-from types import SimpleNamespace
 
 import pytest
 
 import config
 from agents import text_agent
-from agents.planner_agent import plan_route
 from agents.text_agent import TextAgentError, write_text
-from models import TripPlan
+from llm import LLMError
+from models import Stop, TripPlan
 
 
-# ---------- Helpers ----------
+def two_stop_plan() -> TripPlan:
+    return TripPlan(
+        trip_text="Mobile, AL -> Biloxi, MS",
+        stops=[
+            Stop(name="Mobile, AL", attractions=["USS Alabama"], video_prompt="Push-in on the battleship."),
+            Stop(name="Biloxi, MS", attractions=["Biloxi Lighthouse"], video_prompt="Orbit the lighthouse."),
+        ],
+    )
 
-def make_plan(monkeypatch):
-    """A fake 3-stop Lake Tahoe plan from the mock planner."""
+
+@pytest.fixture
+def mock_mode(monkeypatch):
     monkeypatch.setattr(config, "MOCK_MODE", True)
-    plan = plan_route("Lake Tahoe")
+
+
+@pytest.fixture
+def fake_llm(monkeypatch):
+    """Real mode, but ask_json returns a canned answer and records the prompt."""
     monkeypatch.setattr(config, "MOCK_MODE", False)
-    return plan
+    prompts = []
 
+    def install(answer):
+        def fake_ask_json(prompt, schema, model):
+            MODELS_USED.append(model)
+            prompts.append(prompt)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        monkeypatch.setattr(text_agent, "ask_json", fake_ask_json)
+        return prompts
 
-class FakeClient:
-    """Pretends to be anthropic.Anthropic. Hands back the answers we give it, in order."""
-
-    def __init__(self, *answers):
-        self.answers = list(answers)
-        self.calls = 0
-        self.messages = self  # so client.messages.create(...) works
-
-    def create(self, **kwargs):
-        self.calls += 1
-        text = json.dumps(self.answers.pop(0))
-        block = SimpleNamespace(type="text", text=text)
-        return SimpleNamespace(stop_reason="end_turn", content=[block])
-
-
-def use_fake_client(monkeypatch, client):
-    monkeypatch.setattr(config, "get_api_key", lambda name: "fake-key")
-    monkeypatch.setattr(text_agent.anthropic, "Anthropic", lambda **kwargs: client)
-
-
-GOOD_ANSWER = {
-    "description": "A sunny loop around Lake Tahoe.",
-    "narrations": ["Emerald Bay glows turquoise.", "Sand Harbor has clear water.", "Heavenly rises above the lake."],
-}
+    return install
 
 
 # ---------- Mock mode ----------
 
-def test_mock_fills_in_everything(monkeypatch):
-    plan = make_plan(monkeypatch)
-    monkeypatch.setattr(config, "MOCK_MODE", True)
-    plan = write_text(plan)
+def test_mock_fills_description_and_short_narrations(mock_mode):
+    original = two_stop_plan()
+
+    plan = write_text(original)
+
     assert plan.problems(need_text=True) == []
+    assert all(len(s.narration.split()) <= config.NARRATION_MAX_WORDS for s in plan.stops)
+    assert original.stops[0].narration == ""  # input plan not changed
 
 
-def test_no_stops_is_an_error(monkeypatch):
-    monkeypatch.setattr(config, "MOCK_MODE", True)
-    with pytest.raises(TextAgentError):
+# ---------- Real mode (fake model) ----------
+
+def test_real_mode_uses_llm_text(fake_llm):
+    prompts = fake_llm({
+        "description": "A Gulf Coast drive from a battleship to a lighthouse.",
+        "narrations": {"stop_1": "Mobile's mighty battleship guards the bay.", "stop_2": "Biloxi's lighthouse shines on the Gulf."},
+    })
+
+    plan = write_text(two_stop_plan())
+
+    assert plan.description == "A Gulf Coast drive from a battleship to a lighthouse."
+    assert [s.narration for s in plan.stops] == [
+        "Mobile's mighty battleship guards the bay.",
+        "Biloxi's lighthouse shines on the Gulf.",
+    ]
+    assert "Biloxi, MS" in prompts[0]
+    assert f"at most {config.NARRATION_MAX_WORDS} words" in prompts[0]
+
+
+def test_real_mode_trims_narration_that_is_too_long(fake_llm):
+    too_long = " ".join(["word"] * (config.NARRATION_MAX_WORDS + 10))
+    fake_llm({"description": "A trip.", "narrations": {"stop_1": too_long, "stop_2": "Short one."}})
+
+    plan = write_text(two_stop_plan())
+
+    assert len(plan.stops[0].narration.split()) == config.NARRATION_MAX_WORDS
+
+
+def test_real_mode_wrong_number_of_narrations_is_an_error(fake_llm):
+    fake_llm({"description": "A trip.", "narrations": {"stop_1": "Only one."}})
+
+    with pytest.raises(TextAgentError, match="2 narrations"):
+        write_text(two_stop_plan())
+
+
+def test_real_mode_llm_failure_becomes_text_agent_error(fake_llm):
+    fake_llm(LLMError("The text model is busy right now"))
+
+    with pytest.raises(TextAgentError, match="text model is busy"):
+        write_text(two_stop_plan())
+
+
+def test_plan_with_no_stops_is_rejected(mock_mode):
+    with pytest.raises(TextAgentError, match="no stops"):
         write_text(TripPlan(trip_text="nowhere"))
 
 
-# ---------- Real mode (with a fake Claude) ----------
-
-def test_good_answer_fills_the_plan(monkeypatch):
-    plan = make_plan(monkeypatch)
-    use_fake_client(monkeypatch, FakeClient(GOOD_ANSWER))
-    plan = write_text(plan)
-    assert plan.description == "A sunny loop around Lake Tahoe."
-    assert plan.stops[0].narration == "Emerald Bay glows turquoise."
-    assert plan.problems(need_text=True) == []
+MODELS_USED = []
+REAL_ANSWER = {"description": "A trip.", "narrations": {"stop_1": "One.", "stop_2": "Two."}}
 
 
-def test_wrong_number_of_narrations_retries_once(monkeypatch):
-    plan = make_plan(monkeypatch)
-    bad = {"description": "A trip.", "narrations": ["Only one line."]}
-    client = FakeClient(bad, GOOD_ANSWER)
-    use_fake_client(monkeypatch, client)
-    write_text(plan)
-    assert client.calls == 2
+def test_real_mode_uses_its_own_llm_model(fake_llm):
+    MODELS_USED.clear()
+    fake_llm(REAL_ANSWER)
 
+    write_text(two_stop_plan())
 
-def test_too_long_narration_retries_once(monkeypatch):
-    plan = make_plan(monkeypatch)
-    long_line = " ".join(["word"] * (config.NARRATION_MAX_WORDS + 5))
-    bad = {"description": "A trip.", "narrations": [long_line, "Two.", "Three."]}
-    client = FakeClient(bad, GOOD_ANSWER)
-    use_fake_client(monkeypatch, client)
-    write_text(plan)
-    assert client.calls == 2
-
-
-def test_two_bad_answers_give_a_clear_error(monkeypatch):
-    plan = make_plan(monkeypatch)
-    bad = {"description": "", "narrations": []}
-    use_fake_client(monkeypatch, FakeClient(bad, bad))
-    with pytest.raises(TextAgentError):
-        write_text(plan)
+    assert MODELS_USED == [config.TEXT_MODEL]

@@ -1,0 +1,54 @@
+{
+  "trip_text": "Seattle -> Portland -> Crater Lake -> Redwood National Park -> San Francisco",
+  "stops": [
+    {
+      "name": "Seattle",
+      "attractions": [
+        "Space Needle",
+        "Pike Place Market",
+        "Chihuly Garden and Glass"
+      ],
+      "video_prompt": "Slow, steady drone push-in from a distance toward the Space Needle and downtown Seattle skyline, with snow-capped Mount Rainier rising in the background, soft clouds drifting over the peak, warm golden-hour sunlight casting long shadows, cinematic, photorealistic, smooth stabilized 4K aerial footage.",
+      "narration": "Seattle's Space Needle rises beneath Mount Rainier's snowy peak."
+    },
+    {
+      "name": "Portland",
+      "attractions": [
+        "Powell's City of Books",
+        "Portland Japanese Garden",
+        "International Rose Test Garden"
+      ],
+      "video_prompt": "Sweeping drone orbit around the Portland skyline with Mount Hood visible on the horizon, then descending into the peaceful Portland Japanese Garden, cherry blossoms gently swaying, warm golden light filtering through trees, cinematic, photorealistic, smooth stabilized 4K aerial footage.",
+      "narration": "Over Portland, Mount Hood watches as we find peaceful gardens."
+    },
+    {
+      "name": "Crater Lake",
+      "attractions": [
+        "Crater Lake",
+        "Wizard Island"
+      ],
+      "video_prompt": "Slow rising crane from the deep blue water of Crater Lake, ascending to reveal Wizard Island and the surrounding caldera rim, gentle ripples on the surface, warm golden-hour sunlight with long soft shadows, cinematic, photorealistic, smooth stabilized 4K aerial footage.",
+      "narration": "Crater Lake's deep blue reveals Wizard Island's volcanic cone."
+    },
+    {
+      "name": "Redwood National Park",
+      "attractions": [
+        "Lady Bird Johnson Grove",
+        "Fern Canyon"
+      ],
+      "video_prompt": "Low, steady drone glide through the towering redwoods of Lady Bird Johnson Grove, immense trunks rising to a green canopy, sunlight filtering through the leaves, a few ferns gently swaying, warm golden-hour light, cinematic, photorealistic, smooth stabilized 4K aerial footage.",
+      "narration": "Gliding through ancient redwoods at Lady Bird Johnson Grove."
+    },
+    {
+      "name": "San Francisco",
+      "attractions": [
+        "Golden Gate Bridge",
+        "Alcatraz",
+        "Fisherman's Wharf"
+      ],
+      "video_prompt": "Slow pull-back and rise from the Golden Gate Bridge, revealing the San Francisco skyline and bay in the background, cars gliding smoothly across the bridge, gentle waves on the bay, warm golden-hour light with long shadows, cinematic, photorealistic, smooth stabilized 4K aerial footage.",
+      "narration": "Golden Gate Bridge leads into San Francisco's bay and skyline."
+    }
+  ],
+  "description": "From Seattle's iconic Space Needle under Mount Rainier to Portland's gardens, then to Crater Lake's pristine blue, the towering redwoods of California, and finally San Francisco's Golden Gate Bridge, this journey captures the stunning diversity of the Pacific Northwest and West Coast. Each stop offers a unique blend of natural beauty and urban charm, all bathed in golden-hour light."
+}

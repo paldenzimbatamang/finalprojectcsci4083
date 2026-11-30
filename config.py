@@ -60,38 +60,51 @@ load_env_file()
 # main.py will also set this to True when you pass --mock.
 MOCK_MODE = os.environ.get("MOCK_MODE", "0").strip().lower() in ("1", "true", "yes")
 
-# Which Claude model each agent uses. Change them in .env without touching code.
-# The planner uses Sonnet because picking stops and writing short prompts is a
-# simple task, and Sonnet costs half as much as Opus.
-PLANNER_MODEL = os.environ.get("PLANNER_MODEL", "claude-sonnet-5-5")
-# The text agent's model (decided when we build the text agent).
-CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-opus-5-5")
+# Text and video both go through OpenRouter (one prepaid key, OPENROUTER_API_KEY).
+OPENROUTER_URL = "https://openrouter.ai/api/v1"
 
-# Video agent settings (Google Veo through Vertex AI).
-# WHY Vertex AI and not a Gemini API key: Vertex bills our Google Cloud
-# project, so it can use the free-trial credits. Vertex doesn't use an API
-# key at all; it logs in with Application Default Credentials, which you set
-# up once with:  gcloud auth application-default login
-# The variable names below are the same ones Google's own library reads.
-GOOGLE_CLOUD_PROJECT = os.environ.get("GOOGLE_CLOUD_PROJECT", "")  # your project ID; no safe default
-GOOGLE_CLOUD_LOCATION = os.environ.get("GOOGLE_CLOUD_LOCATION", "us-central1")  # the region Veo runs in
-# Veo 3.1 Lite at 720p is the cheapest option. Change these in .env if needed.
-VEO_MODEL = os.environ.get("VEO_MODEL", "veo-3.1-lite-generate-001")
-VEO_RESOLUTION = os.environ.get("VEO_RESOLUTION", "720p")
-# How long each Veo clip is, in seconds. Veo only accepts a few fixed lengths;
-# Dipesh: check which ones Veo 3.1 Lite allows and update this default if needed.
-VEO_CLIP_SECONDS = int(os.environ.get("VEO_CLIP_SECONDS", "8"))
+# Language models: a DIFFERENT cheap Chinese model for each agent, each from
+# a different company (all well under a cent per trip, 1.5-4 seconds per call):
+#   planner  -> DeepSeek V4 Flash   (DeepSeek)
+#   director -> MiMo V2.6 Flash     (Xiaomi)
+#   text     -> Qwen 3.8 Flash      (Alibaba)
+# All three follow our JSON schema with thinking turned off (tested on real
+# trips). MiniMax M3.1 Flash was rejected: it can't turn thinking off.
+# Change any of them in .env without touching code (OpenRouter model ids).
+PLANNER_MODEL = os.environ.get("PLANNER_MODEL", "deepseek/deepseek-v4-flash")
+DIRECTOR_MODEL = os.environ.get("DIRECTOR_MODEL", "xiaomi/mimo-v2.6-flash")
+TEXT_MODEL = os.environ.get("TEXT_MODEL", "qwen/qwen3.8-flash")
 
-# Narration length cap (team decision): about 20 words is roughly 8 seconds of
-# speech, which matches one 8-second clip. The text agent tells Claude to stay
-# under this. If a narration still runs longer than its clip, assembly slows or
-# freezes the clip to fit, so nothing gets cut off.
-NARRATION_MAX_WORDS = 20
+# Video agent settings. VIDEO_PROVIDER picks where the clips come from:
+#   "openrouter" (default): ByteDance's Seedance 2.0 Mini through OpenRouter,
+#       the cheapest Chinese text-to-video model there. About $0.17 per
+#       5-second 480p clip (assembly scales it up to 1280x720).
+#   "ltx": the free LTX-Video app on Hugging Face. Costs nothing but has a small
+#       daily limit (a free HF_TOKEN in .env raises it a little).
+# The professor requires a different provider for every agent: DeepSeek
+# (planner), Xiaomi (director), Alibaba (text), ByteDance (video), ElevenLabs (audio).
+VIDEO_PROVIDER = os.environ.get("VIDEO_PROVIDER", "openrouter").strip().lower()
+VIDEO_MODEL = os.environ.get("VIDEO_MODEL", "bytedance/seedance-2.0-mini")  # OpenRouter model id
+VIDEO_RESOLUTION = os.environ.get("VIDEO_RESOLUTION", "480p")  # 480p is the cheapest size
+# The free LTX app's settings (only used when VIDEO_PROVIDER=ltx).
+VIDEO_SPACE = os.environ.get("VIDEO_SPACE", "Lightricks/ltx-video-distilled")
+# 704x512 is what the free app makes reliably; assembly scales it to 1280x720.
+VIDEO_WIDTH = 704
+VIDEO_HEIGHT = 512
+# How long each clip is. 3 stops x 5 seconds = a 15-second demo.
+VIDEO_CLIP_SECONDS = int(os.environ.get("VIDEO_CLIP_SECONDS") or "5")  # blank in .env = 5
+# Give up on one clip after this long (video services sometimes have a queue).
+VIDEO_TIMEOUT_SECONDS = 300
+
+# Narration length cap: people speak about 2.5 words per second, so a
+# 5-second clip fits about 12 words. If a narration still runs longer than
+# its clip, assembly holds the last frame so nothing gets cut off.
+NARRATION_MAX_WORDS = int(VIDEO_CLIP_SECONDS * 2.5)
 
 
 def get_api_key(name: str) -> str:
     """
-    Return the API key called `name` (e.g. "ANTHROPIC_API_KEY").
+    Return the API key called `name` (e.g. "OPENROUTER_API_KEY").
 
     WHY a function instead of reading os.environ directly: if the key is
     missing we want ONE clear message that says how to fix it, not a
@@ -105,21 +118,6 @@ def get_api_key(name: str) -> str:
         )
     return value
 
-
-def get_google_project() -> str:
-    """
-    Return the Google Cloud project ID for the video agent.
-
-    Same idea as get_api_key(): fail early with a clear fix-it message.
-    It's a separate function because Vertex needs a project ID, not a key.
-    """
-    if not GOOGLE_CLOUD_PROJECT.strip():
-        raise RuntimeError(
-            "GOOGLE_CLOUD_PROJECT is not set. Put your Google Cloud project ID in .env, "
-            "run `gcloud auth application-default login` once, "
-            "or run with --mock to skip real API calls."
-        )
-    return GOOGLE_CLOUD_PROJECT.strip()
 
 
 # ---------- 3. One folder per run ----------
@@ -159,3 +157,22 @@ def audio_path(run_dir: Path, stop_number: int) -> Path:
 
 def run_log_path(run_dir: Path) -> Path:
     return run_dir / "run_log.csv"
+
+
+# The final files assembly makes, one set per run.
+
+def silent_preview_path(run_dir: Path) -> Path:
+    return run_dir / "preview_silent.mp4"
+
+
+def voiceover_preview_path(run_dir: Path) -> Path:
+    return run_dir / "preview_with_voiceover.mp4"
+
+
+def description_path(run_dir: Path) -> Path:
+    return run_dir / "trip_description.md"
+
+
+def cloud_url_path(run_dir: Path) -> Path:
+    """The video's Cloudinary link, saved so the web page still has it after a restart."""
+    return run_dir / "cloud_url.txt"

@@ -1,0 +1,26 @@
+{
+  "trip_text": "Arkansas -> Monroe",
+  "stops": [
+    {
+      "name": "Arkansas",
+      "attractions": [
+        "Hot Springs National Park",
+        "Crystal Bridges Museum",
+        "Buffalo National River"
+      ],
+      "video_prompt": "Slow, sweeping drone pull-back and rise from Bathhouse Row’s historic red-tile roofs and white-columned facades, gliding over the forested Hot Springs valley, a few cars drift along winding roads below, warm golden-hour sunlight with long soft shadows, cinematic, photorealistic, smooth stabilized 4K aerial footage.",
+      "narration": "Rise above Bathhouse Row’s red roofs and winding roads."
+    },
+    {
+      "name": "Monroe",
+      "attractions": [
+        "Louisiana Purchase Gardens & Zoo",
+        "Biedenharn Museum & Gardens",
+        "Chennault Aviation & Military Museum"
+      ],
+      "video_prompt": "Low, steady drone glide over a placid lotus-covered pond at Louisiana Purchase Gardens, then a gentle lift toward the zoo’s dense tree canopy, a single swan glides across the dark water, warm golden-hour sunlight with long soft shadows, cinematic, photorealistic, smooth stabilized 4K aerial footage.",
+      "narration": "Glide over lotus ponds, past a single swan."
+    }
+  ],
+  "description": "This cinematic aerial journey traces a scenic path from the natural and cultural wonders of Arkansas to the historic charm of Monroe, Louisiana. Soaring above Hot Springs’ iconic Bathhouse Row and the tranquil Buffalo River, the flight glides south to capture Monroe’s peaceful lotus ponds and storied gardens. A seamless golden-hour tour through two states’ most photogenic landscapes, captured in smooth, stabilized 4K."
+}

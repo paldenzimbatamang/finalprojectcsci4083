@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}All videos{% endblock %}
+{% block body %}
+  <h1>All videos</h1>
+  <p class="muted">Every trip made on this site, newest first.</p>
+  <section class="wide" aria-label="Videos">{% include "_gallery.html" %}</section>
+  <p class="links"><a href="/">New trip</a></p>
+{% endblock %}

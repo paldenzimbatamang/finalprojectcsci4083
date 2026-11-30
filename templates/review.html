@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Review · {{ plan.trip_text }}{% endblock %}
+{% block body %}
+  <h1>{{ plan.trip_text | replace("->", "→") }}</h1>
+  <p class="muted">Check what each scene will say. Nothing is filmed until you approve.</p>
+  {% if problems %}
+    <div class="error" role="alert"><strong>Can't continue yet</strong>
+      <ul>{% for problem in problems %}<li>{{ problem }}</li>{% endfor %}</ul>
+    </div>
+  {% endif %}
+
+  <form method="post">
+    <ol class="scenes">
+      {% for stop in plan.stops %}{% set n = loop.index %}
+      <li class="scene">
+        <h2><span class="order">{{ n }}</span> {{ stop.name }}</h2>
+        <input type="hidden" name="stop{{ n }}_name" value="{{ stop.name }}">
+        <label class="sr-only" for="stop{{ n }}_narration">Narration for {{ stop.name }}</label>
+        <textarea id="stop{{ n }}_narration" name="stop{{ n }}_narration" rows="2">{{ stop.narration }}</textarea>
+        <details{% if problems %} open{% endif %}>
+          <summary>Shot details</summary>
+          <label class="field-label" for="stop{{ n }}_video_prompt">What the camera shows</label>
+          <textarea id="stop{{ n }}_video_prompt" name="stop{{ n }}_video_prompt" rows="3">{{ stop.video_prompt }}</textarea>
+          <label class="field-label" for="stop{{ n }}_attractions">Attractions, comma-separated</label>
+          <input type="text" id="stop{{ n }}_attractions" name="stop{{ n }}_attractions" value="{{ stop.attractions | join(', ') }}">
+        </details>
+      </li>
+      {% endfor %}
+    </ol>
+
+    <details class="more"{% if problems %} open{% endif %}>
+      <summary>Trip description</summary>
+      <label class="sr-only" for="description">Trip description</label>
+      <textarea id="description" name="description" rows="4">{{ plan.description }}</textarea>
+    </details>
+
+    <div class="actions" style="margin-top: 1.5rem">
+      <button class="primary" type="submit" name="action" value="approve" data-busy="Starting…">Make the video</button>
+      <button class="quiet" type="submit" name="action" value="quit">Cancel</button>
+    </div>
+
+    <details class="more">
+      <summary>Not right? Ask for a new plan</summary>
+      <div class="inline">
+        <label class="sr-only" for="feedback">What should change</label>
+        <input type="text" id="feedback" name="feedback" placeholder="e.g. show sunset shots" maxlength="1000">
+        <button type="submit" name="action" value="regenerate" data-busy="Re-planning…">Regenerate</button>
+      </div>
+    </details>
+  </form>
+{% endblock %}

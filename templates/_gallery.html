@@ -1,0 +1,31 @@
+{# The videos made on this site. Each one plays, muted, while you point at it. #}
+{% if videos %}
+  <ul class="gallery">
+    {% for video in videos %}
+      <li>
+        <a class="clip" href="{{ url_for('run_page', run_id=video.run_id) }}">
+          <video src="{{ video.src }}#t=1" {% if video.poster %}poster="{{ video.poster }}"{% endif %}
+                 preload="metadata" muted playsinline loop aria-hidden="true" tabindex="-1"></video>
+          <span class="clip-title">{{ video.trip | replace("->", "→") }}</span>
+          <span class="clip-meta">{{ video.stops }} {{ "stop" if video.stops == 1 else "stops" }} · {{ video.made }}</span>
+        </a>
+      </li>
+    {% endfor %}
+  </ul>
+  <script>
+    // Preview on hover or keyboard focus; stay still for people who ask for less motion.
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      for (const clip of document.querySelectorAll(".clip")) {
+        const video = clip.querySelector("video");
+        const play = () => video.play().catch(() => {});
+        const stop = () => video.pause();
+        clip.addEventListener("pointerenter", play);
+        clip.addEventListener("focus", play);
+        clip.addEventListener("pointerleave", stop);
+        clip.addEventListener("blur", stop);
+      }
+    }
+  </script>
+{% else %}
+  <p class="muted empty">Videos you make will appear here.</p>
+{% endif %}
