@@ -52,11 +52,19 @@ def assemble(plan: TripPlan, run_dir: Path) -> dict[str, Path]:
         ]
         _join_scenes(scenes, work / "scenes.txt", silent)
         narration = _make_narration_track(audios, scene_seconds, work / "narration.m4a")
-        (work / "captions.srt").write_text(captions_srt(plan, scene_seconds), encoding="utf-8")
-        # Burn the captions into the picture and add the narration track. Run
-        # inside `work` so the filter can use the short name "captions.srt".
-        run_ffmpeg(["-i", str(silent), "-i", str(narration),
-                    "-vf", f"subtitles=captions.srt:force_style='{CAPTION_STYLE}'",
+        # WHY check first: some ffmpeg builds (e.g. the standard Homebrew one)
+        # don't include the "subtitles" filter. Captions are a nice extra, so
+        # without the filter we still make the video, just without captions.
+        if ffmpeg_has_subtitles_filter():
+            (work / "captions.srt").write_text(captions_srt(plan, scene_seconds), encoding="utf-8")
+            # Run inside `work` so the filter can use the short name "captions.srt".
+            caption_args = ["-vf", f"subtitles=captions.srt:force_style='{CAPTION_STYLE}'"]
+        else:
+            print("[assembly] Note: this ffmpeg has no 'subtitles' filter, so "
+                  f"{voiceover.name} will have no captions.")
+            caption_args = []
+        # Add the narration track (and burn in the captions, if we can).
+        run_ffmpeg(["-i", str(silent), "-i", str(narration), *caption_args,
                     "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-pix_fmt", "yuv420p",
                     "-c:a", "copy", "-movflags", "+faststart", str(voiceover)], cwd=work)
 
@@ -77,6 +85,18 @@ def media_seconds(path: Path) -> float:
         return float(result.stdout.strip())
     except ValueError:
         raise AssemblyError(f"Couldn't read the length of {path.name}. Is it a real media file?") from None
+
+
+def ffmpeg_has_subtitles_filter() -> bool:
+    """
+    True if this computer's ffmpeg can burn in captions.
+
+    `ffmpeg -filters` prints one line per filter, like
+    " .. subtitles  V->V  Render text subtitles ...". The second word is the
+    filter's name, so we look for a line whose second word is "subtitles".
+    """
+    result = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True)
+    return any(line.split()[1:2] == ["subtitles"] for line in result.stdout.splitlines())
 
 
 # ---------- Steps ----------

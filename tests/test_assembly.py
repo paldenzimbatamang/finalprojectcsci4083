@@ -12,6 +12,7 @@ import subprocess
 
 import pytest
 
+import assembly
 import config
 from assembly import AssemblyError, assemble, captions_srt
 from mock_media import make_mock_audio, make_mock_clip, run_ffmpeg
@@ -124,6 +125,19 @@ def test_combined_video_shows_narration_captions_but_silent_preview_does_not(tmp
 
     assert white_pixels(frame_bytes(outputs["voiceover"], 1)) > 500  # caption text is there
     assert white_pixels(frame_bytes(outputs["silent"], 1)) == 0  # official preview stays clean
+
+
+def test_without_subtitles_filter_combined_video_is_made_without_captions(tmp_path, monkeypatch, capsys):
+    # Pretend this computer's ffmpeg has no "subtitles" filter, like the standard Homebrew build.
+    monkeypatch.setattr(assembly, "ffmpeg_has_subtitles_filter", lambda: False)
+    plan = make_run(tmp_path, [SHORT, SHORT])
+
+    outputs = assemble(plan, tmp_path)
+
+    info = probe(outputs["voiceover"])
+    assert sorted(s["codec_type"] for s in info["streams"]) == ["audio", "video"]  # still made, with voice
+    assert white_pixels(frame_bytes(outputs["voiceover"], 1)) == 0  # but no caption text
+    assert "no 'subtitles' filter" in capsys.readouterr().out  # and the user is told why
 
 
 def test_captions_follow_each_scene_and_drop_formatting_codes():
