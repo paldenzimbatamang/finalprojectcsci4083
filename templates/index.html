@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block body %}
+  <h1 class="hero">Where to?</h1>
+  {% if error %}<div class="error" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="/plan" class="trip">
+    <label class="sr-only" for="trip">Trip</label>
+    <input type="text" id="trip" name="trip" value="{{ trip or '' }}" maxlength="500" required autofocus
+           placeholder="Mobile, AL -> Biloxi, MS -> New Orleans, LA">
+    <button class="primary" type="submit" data-busy="Planning…">Plan trip</button>
+  </form>
+  <p class="muted hint">Separate up to 5 stops with -&gt;, or name one place like Lake Tahoe.</p>
+
+  <section class="wide made-here" aria-labelledby="made-here">
+    <div class="section-head">
+      <h2 id="made-here">Made here</h2>
+      {% if has_more %}<a href="{{ url_for('videos') }}">See all</a>{% endif %}
+    </div>
+    {% include "_gallery.html" %}
+  </section>
+{% endblock %}

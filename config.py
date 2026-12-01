@@ -95,7 +95,7 @@ NARRATION_MAX_WORDS = 20
 
 def get_api_key(name: str) -> str:
     """
-    Return the API key called `name` (e.g. "ANTHROPIC_API_KEY").
+    Return the API key called `name` (e.g. "OPENROUTER_API_KEY").
 
     WHY a function instead of reading os.environ directly: if the key is
     missing we want ONE clear message that says how to fix it, not a
@@ -109,21 +109,6 @@ def get_api_key(name: str) -> str:
         )
     return value
 
-
-def get_google_project() -> str:
-    """
-    Return the Google Cloud project ID for the video agent.
-
-    Same idea as get_api_key(): fail early with a clear fix-it message.
-    It's a separate function because Vertex needs a project ID, not a key.
-    """
-    if not GOOGLE_CLOUD_PROJECT.strip():
-        raise RuntimeError(
-            "GOOGLE_CLOUD_PROJECT is not set. Put your Google Cloud project ID in .env, "
-            "run `gcloud auth application-default login` once, "
-            "or run with --mock to skip real API calls."
-        )
-    return GOOGLE_CLOUD_PROJECT.strip()
 
 
 # ---------- 3. One folder per run ----------
@@ -163,3 +148,22 @@ def audio_path(run_dir: Path, stop_number: int) -> Path:
 
 def run_log_path(run_dir: Path) -> Path:
     return run_dir / "run_log.csv"
+
+
+# The final files assembly makes, one set per run.
+
+def silent_preview_path(run_dir: Path) -> Path:
+    return run_dir / "preview_silent.mp4"
+
+
+def voiceover_preview_path(run_dir: Path) -> Path:
+    return run_dir / "preview_with_voiceover.mp4"
+
+
+def description_path(run_dir: Path) -> Path:
+    return run_dir / "trip_description.md"
+
+
+def cloud_url_path(run_dir: Path) -> Path:
+    """The video's Cloudinary link, saved so the web page still has it after a restart."""
+    return run_dir / "cloud_url.txt"

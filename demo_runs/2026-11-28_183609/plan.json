@@ -1,0 +1,36 @@
+{
+  "trip_text": "Mobile, AL -> Biloxi, MS -> New Orleans, LA",
+  "stops": [
+    {
+      "name": "Mobile, AL",
+      "attractions": [
+        "USS Alabama Battleship Memorial Park",
+        "Mobile Carnival Museum",
+        "Bellingrath Gardens and Home"
+      ],
+      "video_prompt": "Golden hour cinematic drone shot, wide establishing view. A smooth, sweeping push-in over the dark gray hull of the historic USS Alabama battleship anchored in calm Mobile Bay, bathed in warm, low-angled evening light casting long shadows.",
+      "narration": "Discover history upon the majestic waters of Mobile Bay."
+    },
+    {
+      "name": "Biloxi, MS",
+      "attractions": [
+        "Biloxi Lighthouse",
+        "Beauvoir",
+        "Mississippi Coast Coliseum and Convention Center"
+      ],
+      "video_prompt": "Golden hour cinematic drone shot. A slow, graceful orbiting movement around the iconic white historic Biloxi Lighthouse, highlighting its cylindrical shape against the sparkling turquoise Gulf Coast waters under warm evening light.",
+      "narration": "Bask in the golden light of the Biloxi Lighthouse."
+    },
+    {
+      "name": "New Orleans, LA",
+      "attractions": [
+        "French Quarter",
+        "Jackson Square",
+        "St. Louis Cathedral"
+      ],
+      "video_prompt": "Golden hour cinematic drone shot, final goodbye. A steady pull-back reveal soaring away from the intricate rooftops and iron balconies of the French Quarter and St. Louis Cathedral, glowing softly in the warm dusk light.",
+      "narration": "Soar above the enchanting streets of the French Quarter."
+    }
+  ],
+  "description": "Embark on an unforgettable Gulf Coast journey from historic Mobile to the sunny shores of Biloxi, culminating in the vibrant heart of New Orleans. This scenic drone-style travel video captures the timeless charm, rich history, and golden-hour beauty of America's southern coastline."
+}

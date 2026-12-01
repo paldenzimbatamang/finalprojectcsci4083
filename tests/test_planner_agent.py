@@ -9,7 +9,9 @@ Run with:  pytest tests/test_planner_agent.py
 import pytest
 
 import config
+from agents import planner_agent
 from agents.planner_agent import PlannerError, plan_route
+from llm import LLMError
 
 
 # ---------- Shared setup ----------
@@ -81,8 +83,84 @@ def test_mock_feedback_shows_up_in_prompts(mock_mode):
     assert all("more sunsets" in s.video_prompt for s in plan.stops)
 
 
-# ---------- Real mode (not built yet) ----------
+# ---------- Real mode (fake model, no internet) ----------
 
-def test_real_mode_is_not_built_yet(real_mode):
-    with pytest.raises(NotImplementedError, match="isn't built yet"):
+@pytest.fixture
+def fake_llm(real_mode, monkeypatch):
+    """Real mode, but ask_json returns a canned answer and records the prompt."""
+    calls = []
+
+    def install(answer):
+        def fake_ask_json(prompt, schema, model):
+            MODELS_USED.append(model)
+            calls.append(prompt)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        monkeypatch.setattr(planner_agent, "ask_json", fake_ask_json)
+        return calls
+
+    return install
+
+
+LLM_PLAN = {"stops": [
+    {"name": "Mobile, AL", "attractions": ["USS Alabama"], "video_prompt": "Drone over Mobile Bay."},
+    {"name": "Biloxi, MS", "attractions": ["Biloxi Lighthouse"], "video_prompt": "Drone over the lighthouse."},
+]}
+
+
+def test_real_mode_builds_plan_from_llm_answer(fake_llm):
+    prompts = fake_llm(LLM_PLAN)
+
+    plan = plan_route("Mobile, AL -> Biloxi, MS")
+
+    assert plan.trip_text == "Mobile, AL -> Biloxi, MS"
+    assert [s.name for s in plan.stops] == ["Mobile, AL", "Biloxi, MS"]
+    assert plan.stops[1].attractions == ["Biloxi Lighthouse"]
+    assert plan.stops[0].video_prompt == "Drone over Mobile Bay."
+    assert plan.problems() == []
+    assert "Mobile, AL -> Biloxi, MS" in prompts[0]
+
+
+def test_real_mode_regenerate_sends_feedback_and_previous_plan(fake_llm):
+    prompts = fake_llm(LLM_PLAN)
+    previous = plan_route("Mobile, AL -> Biloxi, MS")
+
+    plan_route("Mobile, AL -> Biloxi, MS", feedback="show the beach", previous_plan=previous)
+
+    assert "show the beach" in prompts[1]
+    assert "Drone over the lighthouse." in prompts[1]  # the old plan, so the model can improve it
+
+
+def test_real_mode_too_many_stops_is_an_error(fake_llm):
+    fake_llm({"stops": [{"name": f"Town {n}", "attractions": [], "video_prompt": "x"} for n in range(6)]})
+
+    with pytest.raises(PlannerError, match="limited to 5 stops"):
+        plan_route("a very long road trip")
+
+
+def test_real_mode_incomplete_answer_is_an_error(fake_llm):
+    fake_llm({"stops": [{"attractions": ["no name here"]}]})
+
+    with pytest.raises(PlannerError, match="incomplete"):
         plan_route("Lake Tahoe")
+
+
+def test_real_mode_llm_failure_becomes_planner_error(fake_llm):
+    fake_llm(LLMError("The text model is busy right now"))
+
+    with pytest.raises(PlannerError, match="text model is busy"):
+        plan_route("Lake Tahoe")
+
+
+MODELS_USED = []
+REAL_ANSWER = LLM_PLAN
+
+
+def test_real_mode_uses_its_own_llm_model(fake_llm):
+    MODELS_USED.clear()
+    fake_llm(REAL_ANSWER)
+
+    plan_route('Lake Tahoe')
+
+    assert MODELS_USED == [config.PLANNER_MODEL]

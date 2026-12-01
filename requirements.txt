@@ -1,9 +1,9 @@
 # Install with:  pip install -r requirements.txt
 # Versions are pinned so every teammate gets exactly the same libraries.
 
-anthropic==2.8.0   # Claude API (planner + text agents)
 pytest==9.2.0      # running the tests
-
-# Added later by the agent owners:
-# google-genai     (video agent - Dipesh)
-elevenlabs==2.39.0       (audio agent - Ankit)
+gradio_client==2.7.2  # free LTX-Video app (video agent)
+httpx==0.29.0         # OpenRouter calls (text + video agents)
+elevenlabs==2.39.0    # ElevenLabs voiceover (audio agent)
+flask==3.1.3          # web page (web.py)
+gunicorn==27.0.1      # runs web.py on Railway (see railway.json)
