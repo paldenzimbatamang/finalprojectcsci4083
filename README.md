@@ -428,3 +428,14 @@ a valid MP3; decoding succeeded and Anjit confirmed the recording sounded good.
 The project's Python 3.12 dependency environment has not yet been verified.
 Keep API keys in the ignored local `.env` and generated recordings in `output/`;
 neither belongs in a commit.
+
+
+Demo
+
+https://github.com/user-attachments/assets/a101850c-73f4-4ca0-ba4e-6e6a6d93a825
+
+
+
+
+
+
